@@ -330,7 +330,7 @@ function main() {
     '  if %errorlevel% equ 0 goto DONE',
     ')',
     'echo Dang tai ban moi nhat tu GitHub Pages...',
-    `powershell -NoProfile -ExecutionPolicy Bypass -Command "$zip = Join-Path $env:TEMP 'misa-vnpay-auto.zip'; Invoke-WebRequest -UseBasicParsing -Uri '${zipUrl}' -OutFile $zip; Expand-Archive -Path $zip -DestinationPath '%TARGET_DIR%' -Force; Remove-Item $zip -Force"`,
+    `powershell -NoProfile -ExecutionPolicy Bypass -Command "[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; $zip = Join-Path $env:TEMP 'misa-vnpay-auto.zip'; Invoke-WebRequest -UseBasicParsing -Uri '${zipUrl}' -OutFile $zip; Expand-Archive -Path $zip -DestinationPath $env:TARGET_DIR -Force; Remove-Item $zip -Force"`,
     'if %errorlevel% neq 0 (',
     '  echo [LOI] Khong tai duoc ban cap nhat. Kiem tra ket noi mang!',
     '  pause',
