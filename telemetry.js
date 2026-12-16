@@ -278,7 +278,7 @@
     }
 
     const payload = {
-      version: getVersion(),
+      version: 'v' + getVersion(),
       machineId: state.machineId || 'PC-0000',
       source: String(source || 'unknown').slice(0, 40),
       step: cleanStep,

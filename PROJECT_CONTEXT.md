@@ -1,7 +1,7 @@
 # Project Context — MISA VNPay Auto Reconcile (Chrome Extension)
 
 > **Origin conversation:** [Tự Động Hóa Đối Chiếu Misa](conversation://e0edfa95-5edd-445b-9ca5-9b605e9bed81)
-> **Current version:** `v2.1.0`
+> **Current version:** `v2.1.1`
 > **Repository:** https://github.com/infoluka02/misa-vnpay-auto
 > **Update Server (GitHub Pages):** https://infoluka02.github.io/misa-vnpay-auto/
 
@@ -26,7 +26,7 @@ Tự động hóa quy trình đối chiếu tiền VNPay cuối ngày trên **MI
    - Hỗ trợ **Chế độ An toàn** (dừng trước `Cất`), **`▶ Tiếp tục bước dở`** (nối tiếp từ bất kỳ bước làm tay nào), dừng khẩn cấp `ESC`, bảng màu **tương phản cao cho người mù màu** (Cam đậm / Xanh dương đậm / Vàng tươi), nút kéo thả không che nút MISA, và **`🔴 Record`** ghi thao tác ẩn danh để tinh chỉnh tool.
 
 ## Cấu trúc mã nguồn
-- `manifest.json` — Manifest V3 Chrome Extension (`https://actapp.misa.vn/*`, v2.1.0).
+- `manifest.json` — Manifest V3 Chrome Extension (`https://actapp.misa.vn/*`, v2.1.1).
 - `background.js` — MV3 Service Worker trung chuyển POST báo lỗi ẩn danh lên Google Apps Script (tránh CSP/CORS MISA).
 - `telemetry.js` — Module tracking lỗi ẩn danh (tự lọc UUID/số HĐ/số tiền/chứng từ, chống gửi trùng, hỗ trợ nút bật/tắt + `ERROR_WEBHOOK_URL` build-time injection).
 - `scripts/error-tracker.gs` — Google Apps Script (V8) nhận báo lỗi và ghi vào Google Sheet `MISA VNPay Auto - Error Tracking` (`ErrorLogs`).

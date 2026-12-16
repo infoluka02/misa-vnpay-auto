@@ -1356,11 +1356,29 @@
     return null;
   }
 
+  function getVisibleTableHeaderTop(tableInfo) {
+    if (!tableInfo || !tableInfo.table) return 260;
+    const thead = tableInfo.table.querySelector('thead');
+    const scroller = findTableScroller(tableInfo.table);
+    const candidates = [];
+    if (thead && isVisible(thead)) {
+      const tt = thead.getBoundingClientRect().top;
+      if (tt > 40) candidates.push(tt);
+    }
+    if (scroller && isVisible(scroller)) {
+      const st = scroller.getBoundingClientRect().top;
+      if (st > 40) candidates.push(st);
+    }
+    const rawTop = tableInfo.table.getBoundingClientRect().top;
+    if (rawTop > 40) candidates.push(rawTop);
+    return candidates.length > 0 ? Math.max(140, Math.min(...candidates)) : 260;
+  }
+
   function findToolbarIconButton(kind) {
     const tableInfo = findVoucherTable();
-    const tableTop = tableInfo ? tableInfo.table.getBoundingClientRect().top : 260;
+    const tableTop = getVisibleTableHeaderTop(tableInfo);
 
-    // 0. Direct MISA list-toolbar class match (works at ANY scroll offset, even when y < 40px!)
+    // 0. Direct MISA list-toolbar class match (works at ANY scroll offset of page or table!)
     const directSel =
       kind === 'filter'
         ? '.ls-toolbar-icon-btn.ls-filter, .ls-filter, [class*="ls-toolbar"] [class*="filter"]'
@@ -1369,7 +1387,7 @@
       if (el.closest('#misa-vnp-panel') || !isVisible(el)) return false;
       if (tableInfo && tableInfo.table.contains(el)) return false;
       const r = el.getBoundingClientRect();
-      return r.width >= 10 && r.width <= 72 && r.height >= 10 && r.height <= 64 && r.bottom <= tableTop + 20;
+      return r.width >= 10 && r.width <= 72 && r.height >= 10 && r.height <= 64 && r.top >= -10 && r.top <= 280;
     });
     if (directHits.length > 0) {
       return directHits[0];
@@ -1637,7 +1655,7 @@
 
   function getActiveFilterBarText() {
     const tableInfo = findVoucherTable();
-    const tableTop = tableInfo ? tableInfo.table.getBoundingClientRect().top : 260;
+    const tableTop = getVisibleTableHeaderTop(tableInfo);
     const chunks = [];
     const els = Array.from(document.querySelectorAll('div, span, a')).filter((el) => {
       if (el.closest('#misa-vnp-panel') || !isVisible(el) || el.children.length > 3) return false;
