@@ -445,12 +445,21 @@
       const minNumLeft = Math.min(...pageNumberEls.map((p) => p.rect.left));
       const maxNumRight = Math.max(...pageNumberEls.map((p) => p.rect.right));
 
-      const nonNumControls = controls.filter(
-        (el) => !pageNumberEls.some((p) => p.el === el || el.contains(p.el))
+      const nonNumControls = controls.filter((el) => {
+        if (pageNumberEls.some((p) => p.el === el || el.contains(p.el))) return false;
+        const c = String(el.className || '').toLowerCase();
+        if (c.includes('ms-paging__left') || c.includes('total')) return false;
+        const t = normText(el.innerText || el.textContent);
+        if (t.includes('tổng số')) return false;
+        return true;
+      });
+      const navControls = nonNumControls.filter((el) =>
+        String(el.className || '').toLowerCase().includes('ms-paging__nav-btn')
       );
+      const navPool = navControls.length >= 2 ? navControls : nonNumControls;
 
-      const leftControls = nonNumControls.filter((el) => el.getBoundingClientRect().right <= minNumLeft + 4);
-      const rightControls = nonNumControls.filter((el) => el.getBoundingClientRect().left >= maxNumRight - 4);
+      const leftControls = navPool.filter((el) => el.getBoundingClientRect().right <= minNumLeft + 4);
+      const rightControls = navPool.filter((el) => el.getBoundingClientRect().left >= maxNumRight - 4);
 
       if (leftControls.length >= 2) {
         if (!firstBtn) firstBtn = leftControls[0];
@@ -1546,10 +1555,19 @@
       }
     }
 
-    // 2. Fallback: bottom-right primary button (excluding "Đặt lại", "Hủy", "Đóng")
+    // 2. Fallback: bottom-right primary button (excluding "Bộ lọc mặc định", "Đặt lại", "Hủy", "Đóng")
     const bottomBtns = btns.filter((b) => {
       const t = normText(b.innerText || b.textContent);
-      if (!t || t.includes('đặt lại') || t.includes('hủy') || t.includes('đóng') || t.includes('xóa')) return false;
+      if (
+        !t ||
+        t.includes('bộ lọc mặc định') ||
+        t.includes('đặt lại') ||
+        t.includes('hủy') ||
+        t.includes('đóng') ||
+        t.includes('xóa')
+      ) {
+        return false;
+      }
       const r = b.getBoundingClientRect();
       return r.top > drawer.getBoundingClientRect().top + drawer.getBoundingClientRect().height * 0.6;
     });

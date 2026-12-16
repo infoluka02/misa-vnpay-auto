@@ -751,9 +751,17 @@
     if (!el || !el.closest) return false;
     return Boolean(
       el.closest(
-        '.ms-toast, .toast, .v-snack, .el-notification, .notification, [role="alert"], [class*="toast"], [class*="snackbar"]'
+        '.ms-toast, .toast, .v-snack, .el-notification, .notification, [role="alert"], [class*="toast"], [class*="snackbar"], [class*="misa-notify"], [class*="misa-quickappdock"]'
       )
     );
+  }
+
+  function isInViewport(el) {
+    if (!el) return false;
+    const r = el.getBoundingClientRect();
+    const vw = window.innerWidth || 1280;
+    const vh = window.innerHeight || 720;
+    return r.right > 0 && r.left < vw && r.bottom > 0 && r.top < vh;
   }
 
   function buildCloseClickChain(el) {
@@ -791,7 +799,7 @@
    */
   function findCloseVoucherCandidates(detail) {
     const textClose = findButtonByText(detail, ['đóng'], false);
-    if (textClose && !isInsideToast(textClose)) {
+    if (textClose && !isInsideToast(textClose) && isInViewport(textClose)) {
       return {
         element: textClose,
         chain: buildCloseClickChain(textClose),
