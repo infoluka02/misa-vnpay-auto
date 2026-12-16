@@ -1,0 +1,17 @@
+# OS & Editor
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+
+# Extension packaging / signing keys (NEVER commit private .pem keys!)
+*.pem
+*.crx
+*.zip
+dist/
+build/
+
+# Dependencies & logs
+node_modules/
+*.log

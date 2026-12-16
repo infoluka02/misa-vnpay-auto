@@ -1,0 +1,1919 @@
+/**
+ * MISA VNPay Auto Reconcile - Floating Panel UI & Orchestrator
+ */
+(function () {
+  'use strict';
+
+  if (window.__misaVnpUiMounted) return;
+  window.__misaVnpUiMounted = true;
+
+  const solver = window.MisaVnpSolver;
+  const reader = window.MisaVnpReader;
+  const editor = window.MisaVnpEditor;
+  const recorder = window.MisaVnpRecorder;
+
+  const ACTIVE_TARGETS_KEY = 'mvnp_active_targets_v1';
+  const DATE_PLANS_KEY = 'mvnp_date_plans_v1';
+  const UPDATE_CACHE_KEY = 'mvnp_update_check_v1';
+  const UPDATE_JSON_URL = 'https://infoluka02.github.io/misa-vnpay-auto/version.json';
+  const MAX_SAVED_DATES = 30;
+  const EXT_VERSION =
+    (typeof chrome !== 'undefined' &&
+      chrome.runtime &&
+      typeof chrome.runtime.getManifest === 'function' &&
+      chrome.runtime.getManifest().version) ||
+    '1.8.0';
+
+  const state = {
+    vouchers: [],
+    readMeta: null,
+    result: null,
+    solutionIndex: 0,
+    selectedRefs: new Set(),
+    doneStatus: new Map(), // refNo -> 'filled' | 'saved'
+    lockedRefs: new Map(), // refNoUpper -> { refNo, reason } (immutable vouchers like linked <Thu tiền>)
+    savedTargets: new Map(), // refNo (upper) -> minimal change item restored from sessionStorage
+    datePlans: {}, // dateKey (e.g. "05/08/2026") -> saved reconciliation plan
+    datePlansLoaded: false,
+    activeDateKey: null,
+    usingSavedPlan: false,
+    lastAutoPeekDate: null,
+    resumeSignature: '',
+    manualResumeDir: 'UNPAID_TO_PAID',
+    logs: []
+  };
+
+  // Restore last active targets from sessionStorage (so Resume still knows direction even after F5)
+  try {
+    const raw = sessionStorage.getItem(ACTIVE_TARGETS_KEY);
+    if (raw) {
+      const arr = JSON.parse(raw);
+      if (Array.isArray(arr)) {
+        for (const item of arr) {
+          if (item && item.voucher && item.voucher.refNo) {
+            state.savedTargets.set(String(item.voucher.refNo).toUpperCase(), item);
+          }
+        }
+      }
+    }
+  } catch (_) {}
+
+  function persistActiveTargets(sol) {
+    try {
+      if (!sol || !Array.isArray(sol.changes)) return;
+      const minimal = sol.changes.map((c) => ({
+        voucher: {
+          refNo: c.voucher.refNo,
+          invNo: c.voucher.invNo || '',
+          pageNumber: c.voucher.pageNumber || 1
+        },
+        direction: c.direction,
+        amount: c.amount,
+        shortLabel: c.shortLabel || (c.direction === 'UNPAID_TO_PAID' ? 'Chưa TT → Đã TT' : 'Đã TT → Chưa TT (TK 1388)'),
+        needsAccount1388: Boolean(c.needsAccount1388)
+      }));
+      state.savedTargets.clear();
+      for (const m of minimal) {
+        state.savedTargets.set(String(m.voucher.refNo).toUpperCase(), m);
+      }
+      sessionStorage.setItem(ACTIVE_TARGETS_KEY, JSON.stringify(minimal));
+    } catch (_) {}
+  }
+
+  function esc(str) {
+    return String(str == null ? '' : str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function timeStr() {
+    const d = new Date();
+    return d.toTimeString().slice(0, 8);
+  }
+
+  // Create launcher pill + panel
+  const launcher = document.createElement('button');
+  launcher.id = 'misa-vnp-launcher';
+  launcher.type = 'button';
+  launcher.title = 'Bấm để mở, hoặc kéo thả để di chuyển vị trí nút';
+  launcher.innerHTML = '<span>⚡</span><span>VNPay Đối chiếu</span>';
+
+  // Restore saved launcher position if user dragged it earlier
+  const LAUNCHER_POS_KEY = 'mvnp_launcher_pos_v1';
+  try {
+    const rawPos = localStorage.getItem(LAUNCHER_POS_KEY);
+    if (rawPos) {
+      const pos = JSON.parse(rawPos);
+      if (pos && Number.isFinite(pos.left) && Number.isFinite(pos.top)) {
+        const clampedL = Math.max(8, Math.min(window.innerWidth - 150, pos.left));
+        const clampedT = Math.max(8, Math.min(window.innerHeight - 48, pos.top));
+        launcher.style.right = 'auto';
+        launcher.style.bottom = 'auto';
+        launcher.style.left = clampedL + 'px';
+        launcher.style.top = clampedT + 'px';
+      }
+    }
+  } catch (_) {}
+
+  const panel = document.createElement('div');
+  panel.id = 'misa-vnp-panel';
+  panel.className = 'hidden';
+  panel.innerHTML = `
+    <div class="mvnp-header" id="mvnp-drag-handle">
+      <div class="mvnp-title">
+        <span>⚡ MISA VNPay Auto</span>
+        <span class="mvnp-badge">v${esc(EXT_VERSION)}</span>
+      </div>
+      <div class="mvnp-header-actions">
+        <button class="mvnp-header-pill" id="mvnp-btn-history" type="button" title="Lịch sử phương án đã lưu theo từng ngày">📅 0</button>
+        <button class="mvnp-header-pill" id="mvnp-btn-settings" type="button" title="Cài đặt số ô chuyển & TK công nợ">⚙ TK 1388</button>
+        <button class="mvnp-icon-btn" id="mvnp-btn-minimize" title="Thu gọn">—</button>
+      </div>
+    </div>
+
+    <div class="mvnp-top-section">
+      <div class="mvnp-row">
+        <input
+          id="mvnp-target-input"
+          class="mvnp-input"
+          type="text"
+          inputmode="decimal"
+          placeholder="Tổng VNPay cuối ngày (VD: 2.833.025)"
+          autocomplete="off"
+        />
+        <button id="mvnp-btn-solve" class="mvnp-btn mvnp-btn-primary" type="button">Tìm ngay</button>
+      </div>
+
+      <div class="mvnp-settings-drawer" id="mvnp-settings-drawer">
+        <label style="display:flex;align-items:center;gap:5px;">
+          Tối đa ô:
+          <input id="mvnp-max-changes" class="mvnp-input-small" type="number" min="1" max="20" value="10" />
+        </label>
+        <label style="display:flex;align-items:center;gap:5px;">
+          TK công nợ:
+          <input id="mvnp-debt-acc" class="mvnp-input-small" type="text" value="1388" />
+        </label>
+      </div>
+
+      <div class="mvnp-history-drawer" id="mvnp-history-drawer"></div>
+      <div id="mvnp-update-box" style="display:none;"></div>
+      <div id="mvnp-pinned-box" style="display:none;"></div>
+      <div id="mvnp-locked-box" style="display:none;"></div>
+      <div id="mvnp-status-box"></div>
+      <div id="mvnp-resume-box" style="display:none;"></div>
+      <div id="mvnp-summary-box"></div>
+    </div>
+
+    <div class="mvnp-mid-section" id="mvnp-mid-section" style="display:none;">
+      <div id="mvnp-solutions-box"></div>
+      <div id="mvnp-list-box"></div>
+    </div>
+
+    <div class="mvnp-dock-section" id="mvnp-dock-section" style="display:none;">
+      <div class="mvnp-options" id="mvnp-auto-controls" style="display:none;">
+        <label class="mvnp-checkbox-row">
+          <input id="mvnp-autosave" type="checkbox" />
+          <span><strong>Tự bấm Cất, Ghi sổ & Đóng</strong> (Tắt = dừng trước Cất)</span>
+        </label>
+        <div class="mvnp-row">
+          <button id="mvnp-btn-run-all" class="mvnp-btn mvnp-btn-warning" type="button" style="flex:1;">
+            ⚡ Chạy tự động các phiếu đã chọn
+          </button>
+          <button id="mvnp-btn-stop" class="mvnp-btn mvnp-btn-danger" type="button" disabled>
+            🛑 Dừng (ESC)
+          </button>
+        </div>
+      </div>
+
+      <div id="mvnp-log-wrap" style="display:none;">
+        <button id="mvnp-log-toggle" class="mvnp-log-toggle" type="button">
+          <span id="mvnp-log-title">▸ Nhật ký (0)</span>
+          <span style="font-size:10px;opacity:0.8;">Bấm mở/thu</span>
+        </button>
+        <div id="mvnp-log-box" class="mvnp-log" style="display:none;"></div>
+      </div>
+    </div>
+
+    <div class="mvnp-footer-tools">
+      <div class="mvnp-row" style="gap:4px;">
+        <button id="mvnp-btn-clear-hl" class="mvnp-btn mvnp-btn-secondary mvnp-btn-xs" type="button">
+          Xóa màu
+        </button>
+        <button id="mvnp-btn-copy-res" class="mvnp-btn mvnp-btn-secondary mvnp-btn-xs" type="button">
+          Copy KQ
+        </button>
+      </div>
+      <div class="mvnp-row" style="gap:4px;">
+        <button
+          id="mvnp-btn-record"
+          class="mvnp-btn mvnp-btn-rec mvnp-btn-xs"
+          type="button"
+          title="Bấm để ghi lại các bước thao tác tay của bạn trên MISA (không lấy tên KH/số tiền) rồi gửi lại để tinh chỉnh tool chuẩn 100%"
+        >
+          🔴 Record
+        </button>
+        <button
+          id="mvnp-btn-debug-dom"
+          class="mvnp-btn mvnp-btn-secondary mvnp-btn-xs"
+          type="button"
+          title="Copy cấu trúc nút/bảng hiện tại trên màn hình MISA"
+        >
+          DOM
+        </button>
+      </div>
+    </div>
+  `;
+
+  document.body.appendChild(launcher);
+  document.body.appendChild(panel);
+
+  // DOM refs
+  const elTarget = panel.querySelector('#mvnp-target-input');
+  const elBtnHistory = panel.querySelector('#mvnp-btn-history');
+  const elHistoryDrawer = panel.querySelector('#mvnp-history-drawer');
+  const elUpdateBox = panel.querySelector('#mvnp-update-box');
+  const elPinnedBox = panel.querySelector('#mvnp-pinned-box');
+  const elLockedBox = panel.querySelector('#mvnp-locked-box');
+  const elSettingsDrawer = panel.querySelector('#mvnp-settings-drawer');
+  const elBtnSettings = panel.querySelector('#mvnp-btn-settings');
+  const elMaxChanges = panel.querySelector('#mvnp-max-changes');
+  const elDebtAcc = panel.querySelector('#mvnp-debt-acc');
+  const elBtnSolve = panel.querySelector('#mvnp-btn-solve');
+  const elStatus = panel.querySelector('#mvnp-status-box');
+  const elResume = panel.querySelector('#mvnp-resume-box');
+  const elSummary = panel.querySelector('#mvnp-summary-box');
+  const elMidSection = panel.querySelector('#mvnp-mid-section');
+  const elSolutions = panel.querySelector('#mvnp-solutions-box');
+  const elList = panel.querySelector('#mvnp-list-box');
+  const elDockSection = panel.querySelector('#mvnp-dock-section');
+  const elAutoControls = panel.querySelector('#mvnp-auto-controls');
+  const elAutoSave = panel.querySelector('#mvnp-autosave');
+  const elBtnRunAll = panel.querySelector('#mvnp-btn-run-all');
+  const elBtnStop = panel.querySelector('#mvnp-btn-stop');
+  const elLogWrap = panel.querySelector('#mvnp-log-wrap');
+  const elLogToggle = panel.querySelector('#mvnp-log-toggle');
+  const elLogTitle = panel.querySelector('#mvnp-log-title');
+  const elLog = panel.querySelector('#mvnp-log-box');
+  const elBtnClearHl = panel.querySelector('#mvnp-btn-clear-hl');
+  const elBtnCopyRes = panel.querySelector('#mvnp-btn-copy-res');
+  const elBtnRecord = panel.querySelector('#mvnp-btn-record');
+  const elBtnDebugDom = panel.querySelector('#mvnp-btn-debug-dom');
+  const elBtnMinimize = panel.querySelector('#mvnp-btn-minimize');
+
+  let logExpanded = false;
+
+  function syncSettingsBadge() {
+    const acc = (elDebtAcc.value || '1388').trim() || '1388';
+    elBtnSettings.textContent = `⚙ TK ${acc}`;
+  }
+
+  function syncDockVisibility() {
+    const hasAuto = elAutoControls.style.display !== 'none';
+    const hasLog = elLogWrap.style.display !== 'none';
+    elDockSection.style.display = hasAuto || hasLog ? 'flex' : 'none';
+  }
+
+  function setLogExpanded(open) {
+    logExpanded = Boolean(open);
+    elLog.style.display = logExpanded ? 'block' : 'none';
+    elLogTitle.textContent = `${logExpanded ? '▾' : '▸'} Nhật ký (${state.logs.length})`;
+    if (logExpanded) {
+      elLog.scrollTop = elLog.scrollHeight;
+    }
+  }
+
+  // Restore saved preferences + date history plans
+  function loadDatePlans(callback) {
+    const finish = (plans) => {
+      state.datePlans = plans && typeof plans === 'object' ? plans : {};
+      state.datePlansLoaded = true;
+      renderHistoryDrawer();
+      if (callback) callback();
+    };
+    try {
+      if (chrome && chrome.storage && chrome.storage.local) {
+        chrome.storage.local.get(
+          ['mvnp_last_target', 'mvnp_debt_acc', 'mvnp_max_changes', DATE_PLANS_KEY],
+          (data) => {
+            if (data && data.mvnp_last_target && !elTarget.value) elTarget.value = data.mvnp_last_target;
+            if (data && data.mvnp_debt_acc) elDebtAcc.value = data.mvnp_debt_acc;
+            if (data && data.mvnp_max_changes) elMaxChanges.value = data.mvnp_max_changes;
+            syncSettingsBadge();
+            let plans = data && data[DATE_PLANS_KEY];
+            if (!plans) {
+              try {
+                const raw = localStorage.getItem(DATE_PLANS_KEY);
+                if (raw) plans = JSON.parse(raw);
+              } catch (_) {}
+            }
+            finish(plans);
+          }
+        );
+        return;
+      }
+    } catch (_) {}
+
+    try {
+      const raw = localStorage.getItem(DATE_PLANS_KEY);
+      finish(raw ? JSON.parse(raw) : {});
+    } catch (_) {
+      finish({});
+    }
+  }
+
+  function persistDatePlans() {
+    // Prune to newest MAX_SAVED_DATES
+    const keys = Object.keys(state.datePlans);
+    if (keys.length > MAX_SAVED_DATES) {
+      keys.sort((a, b) => {
+        const ta = (state.datePlans[a] && state.datePlans[a].savedAt) || '';
+        const tb = (state.datePlans[b] && state.datePlans[b].savedAt) || '';
+        return tb.localeCompare(ta);
+      });
+      for (let i = MAX_SAVED_DATES; i < keys.length; i++) {
+        delete state.datePlans[keys[i]];
+      }
+    }
+
+    try {
+      localStorage.setItem(DATE_PLANS_KEY, JSON.stringify(state.datePlans));
+    } catch (_) {}
+    try {
+      if (chrome && chrome.storage && chrome.storage.local) {
+        const obj = {};
+        obj[DATE_PLANS_KEY] = state.datePlans;
+        chrome.storage.local.set(obj);
+      }
+    } catch (_) {}
+    renderHistoryDrawer();
+  }
+
+  function saveCurrentPlanForDate(dateKey) {
+    if (!dateKey || !state.result || !state.result.ok) return;
+    const sol = getActiveSolution();
+    if (!sol) return;
+
+    const doneRefs = [];
+    for (const ch of sol.changes || []) {
+      const ref = ch.voucher && ch.voucher.refNo;
+      if (ref && state.doneStatus.get(ref) === 'saved') {
+        doneRefs.push(ref);
+      }
+    }
+
+    state.datePlans[dateKey] = {
+      dateKey: dateKey,
+      savedAt: new Date().toISOString(),
+      target: state.result.target,
+      targetRaw: elTarget.value.trim() || solver.formatMoneyVND(state.result.target),
+      debtAccount: elDebtAcc.value.trim() || '1388',
+      maxChanges: Number(elMaxChanges.value) || 10,
+      validCount: state.result.validCount || 0,
+      sumUnpaid: state.result.sumUnpaid || 0,
+      initialNeed: state.result.initialNeed || 0,
+      finalSum: sol.finalSum || 0,
+      diff: sol.diff || 0,
+      foundExact: Boolean(state.result.foundExact),
+      keptUnpaidRefs: (sol.keptUnpaid || [])
+        .map((v) => (typeof v === 'string' ? v : v && v.refNo))
+        .filter(Boolean),
+      changes: (sol.changes || []).map((ch) => ({
+        refNo: ch.voucher.refNo,
+        invNo: ch.voucher.invNo || '',
+        amount: ch.amount,
+        pageNumber: ch.voucher.pageNumber || 1,
+        direction: ch.direction,
+        needsAccount1388: Boolean(ch.needsAccount1388),
+        shortLabel:
+          ch.shortLabel ||
+          (ch.direction === 'UNPAID_TO_PAID' ? 'Chưa TT → Đã TT' : 'Đã TT → Chưa TT (TK 1388)')
+      })),
+      doneRefs: doneRefs,
+      lockedRefs: Array.from(state.lockedRefs.values())
+    };
+
+    persistDatePlans();
+  }
+
+  function renderLockedBar() {
+    if (!state.lockedRefs || state.lockedRefs.size === 0) {
+      elLockedBox.style.display = 'none';
+      elLockedBox.innerHTML = '';
+      return;
+    }
+    const items = Array.from(state.lockedRefs.values());
+    elLockedBox.style.display = 'block';
+    elLockedBox.innerHTML = `
+      <div class="mvnp-locked-bar">
+        <span style="font-weight:700;">🔒 Đã loại (không sửa):</span>
+        ${items
+          .map(
+            (it) => `
+              <span class="mvnp-locked-chip" title="${esc(it.reason || 'Không thể sửa')}">
+                ${esc(it.refNo)}
+                <button type="button" class="mvnp-unlock-btn" data-ref="${esc(it.refNo)}" title="Bỏ khóa phiếu ${esc(it.refNo)}">✕</button>
+              </span>
+            `
+          )
+          .join('')}
+      </div>
+    `;
+
+    elLockedBox.querySelectorAll('.mvnp-unlock-btn').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const ref = btn.getAttribute('data-ref');
+        if (!ref) return;
+        state.lockedRefs.delete(String(ref).trim().toUpperCase());
+        if (state.activeDateKey && state.datePlans[state.activeDateKey]) {
+          saveCurrentPlanForDate(state.activeDateKey);
+        }
+        renderLockedBar();
+        addLog(`🔓 Đã bỏ khóa phiếu ${ref}. Đang tìm lại phương án...`);
+        await resolveAlternativeFromCurrentState(null);
+      });
+    });
+  }
+
+  /**
+   * Exclude an un-editable/locked voucher (e.g. "đã có phát sinh <Thu tiền>")
+   * and immediately find an alternative reconciliation plan without touching it!
+   */
+  async function lockVoucherAndFindAlternative(refNo, reason) {
+    const cleanRef = String(refNo || '').trim();
+    if (!cleanRef) return;
+    const key = cleanRef.toUpperCase();
+    state.lockedRefs.set(key, {
+      refNo: cleanRef,
+      reason: reason || 'Không thể bỏ ghi (chứng từ liên quan)'
+    });
+    state.selectedRefs.delete(cleanRef);
+    renderLockedBar();
+
+    const notice = { refNo: cleanRef, reason: reason || 'Không thể bỏ ghi (chứng từ liên quan)' };
+    await resolveAlternativeFromCurrentState(notice);
+  }
+
+  async function resolveAlternativeFromCurrentState(lockedNotice) {
+    const onListPage = Boolean(
+      reader.findVoucherTable() &&
+        (!editor.findVoucherDetailContainer || !editor.findVoucherDetailContainer())
+    );
+
+    if (onListPage) {
+      // Best path: we're on the list page, run a live fresh scan excluding all lockedRefs
+      await handleSolve(true, { lockedNotice: lockedNotice });
+      return;
+    }
+
+    // Fallback when still viewing a voucher detail: re-solve immediately from cached vouchers in memory!
+    const rawTarget = elTarget.value.trim();
+    const target = solver.parseMoneyVND(rawTarget);
+    if (Array.isArray(state.vouchers) && state.vouchers.length > 0 && Number.isFinite(target) && target >= 0) {
+      // Reflect any already-completed vouchers into the cached list
+      const adjustedVouchers = state.vouchers.map((v) => {
+        const copy = Object.assign({}, v);
+        if (state.doneStatus.get(v.refNo) === 'saved') {
+          // Determine flipped status if it was in previous plan
+          const prevPlan = state.activeDateKey && state.datePlans[state.activeDateKey];
+          const plannedItem =
+            prevPlan &&
+            (prevPlan.changes || []).find((c) => String(c.refNo).toUpperCase() === String(v.refNo).toUpperCase());
+          if (plannedItem) {
+            copy.isUnpaid = plannedItem.direction === 'PAID_TO_UNPAID';
+            copy.statusType = copy.isUnpaid ? 'unpaid' : 'paid';
+          }
+        }
+        return copy;
+      });
+
+      const maxChanges = Math.max(1, Math.min(20, Number(elMaxChanges.value) || 10));
+      const solveRes = solver.solveReconciliation(adjustedVouchers, target, {
+        maxChanges: maxChanges,
+        timeLimitMs: 5000,
+        maxSolutions: 5,
+        excludedRefs: Array.from(state.lockedRefs.keys())
+      });
+
+      state.doneStatus.clear();
+      state.result = solveRes;
+      state.solutionIndex = 0;
+      state.usingSavedPlan = false;
+
+      if (solveRes.ok) {
+        syncSelectionFromSolution();
+        if (state.activeDateKey) saveCurrentPlanForDate(state.activeDateKey);
+        renderResult();
+        if (lockedNotice) {
+          const sol = getActiveSolution();
+          setStatus(
+            'warn',
+            `🔒 Phiếu <strong>${esc(lockedNotice.refNo)}</strong> không thể sửa (${esc(lockedNotice.reason)}). Đã tự loại và tìm ra phương án thay thế mới (${sol ? sol.changeCount : 0} phiếu, lệch ${sol ? esc(solver.formatMoneyVND(sol.diff)) : '0'})!`
+          );
+        }
+        return;
+      }
+    }
+
+    // If no cached vouchers either, persist lock and ask user to click Tìm ngay on list view
+    if (state.activeDateKey && state.datePlans[state.activeDateKey]) {
+      saveCurrentPlanForDate(state.activeDateKey);
+    }
+    if (lockedNotice) {
+      setStatus(
+        'warn',
+        `🔒 Đã loại phiếu <strong>${esc(lockedNotice.refNo)}</strong> (${esc(lockedNotice.reason)}). Hãy đóng phiếu về danh sách rồi bấm <strong>Tìm ngay</strong> để tìm phương án thay thế không đụng tới ${esc(lockedNotice.refNo)}!`
+      );
+    }
+  }
+
+  function deleteDatePlan(dateKey) {
+    if (!dateKey || !state.datePlans[dateKey]) return;
+    delete state.datePlans[dateKey];
+    if (state.activeDateKey === dateKey) {
+      state.usingSavedPlan = false;
+    }
+    persistDatePlans();
+    renderPinnedBar();
+  }
+
+  function isVoucherMatchingPlanDone(liveVoucher, direction) {
+    if (!liveVoucher) return false;
+    if (direction === 'UNPAID_TO_PAID') {
+      return !liveVoucher.isUnpaid && liveVoucher.statusType === 'paid';
+    }
+    if (direction === 'PAID_TO_UNPAID') {
+      return liveVoucher.isUnpaid && liveVoucher.statusType === 'unpaid';
+    }
+    return false;
+  }
+
+  /**
+   * Restore a saved date plan into panel state and re-verify against live MISA rows
+   * (works for both a full multi-page scan and a fast visible-page peek).
+   */
+  function applySavedPlan(plan, liveVouchers, isFullScan, readMeta) {
+    if (!plan) return { doneCount: 0, pendingCount: 0, totalCount: 0 };
+
+    const liveByRef = new Map();
+    for (const v of liveVouchers || []) {
+      if (v && v.refNo) liveByRef.set(String(v.refNo).trim().toUpperCase(), v);
+    }
+
+    const savedDoneSet = new Set((plan.doneRefs || []).map((r) => String(r).trim().toUpperCase()));
+    state.doneStatus.clear();
+    state.selectedRefs.clear();
+    state.lockedRefs.clear();
+    for (const lk of plan.lockedRefs || []) {
+      const refStr = typeof lk === 'string' ? lk : lk && lk.refNo;
+      if (refStr) {
+        state.lockedRefs.set(String(refStr).trim().toUpperCase(), {
+          refNo: refStr,
+          reason: (lk && lk.reason) || 'Không thể sửa'
+        });
+      }
+    }
+
+    const changes = [];
+    let pendingPaidToUnpaid = false;
+    let pendingDelta = 0;
+    let doneCount = 0;
+    let missingCount = 0;
+
+    for (let i = 0; i < (plan.changes || []).length; i++) {
+      const item = plan.changes[i];
+      const key = String(item.refNo || '').trim().toUpperCase();
+      const live = liveByRef.get(key);
+
+      const voucherObj = live
+        ? Object.assign({}, live)
+        : {
+            refNo: item.refNo,
+            invNo: item.invNo || '',
+            amount: item.amount,
+            pageNumber: item.pageNumber || 1,
+            isUnpaid: item.direction === 'UNPAID_TO_PAID',
+            statusType: item.direction === 'UNPAID_TO_PAID' ? 'unpaid' : 'paid',
+            statusText: item.direction === 'UNPAID_TO_PAID' ? 'Chưa thanh toán' : 'Đã thanh toán'
+          };
+
+      let isDone = false;
+      if (live) {
+        isDone = isVoucherMatchingPlanDone(live, item.direction);
+      } else if (isFullScan) {
+        missingCount++;
+        isDone = savedDoneSet.has(key);
+      } else {
+        isDone = savedDoneSet.has(key);
+      }
+
+      if (isDone) {
+        doneCount++;
+        state.doneStatus.set(voucherObj.refNo, 'saved');
+      } else {
+        state.selectedRefs.add(voucherObj.refNo);
+        if (item.direction === 'PAID_TO_UNPAID') {
+          pendingPaidToUnpaid = true;
+          pendingDelta += Number(item.amount) || 0;
+        } else {
+          pendingDelta -= Number(item.amount) || 0;
+        }
+      }
+
+      changes.push({
+        voucher: voucherObj,
+        direction: item.direction,
+        amount: voucherObj.amount || item.amount,
+        needsAccount1388: item.direction === 'PAID_TO_UNPAID',
+        shortLabel:
+          item.shortLabel ||
+          (item.direction === 'UNPAID_TO_PAID' ? 'Chưa TT → Đã TT' : 'Đã TT → Chưa TT (TK 1388)'),
+        originalIndex: i,
+        duplicatePeers: []
+      });
+    }
+
+    // Compute live summary metrics if we have a full scan
+    let sumUnpaid = plan.sumUnpaid || 0;
+    let validCount = plan.validCount || 0;
+    let initialNeed = plan.initialNeed || 0;
+    let finalSum = plan.finalSum || 0;
+    let diff = plan.diff || 0;
+    let keptUnpaid = (plan.keptUnpaidRefs || []).map((r) => ({ refNo: r }));
+
+    if (isFullScan && Array.isArray(liveVouchers) && liveVouchers.length > 0) {
+      let liveUnpaidSum = 0;
+      let liveValid = 0;
+      const changeRefSet = new Set(changes.map((c) => String(c.voucher.refNo).trim().toUpperCase()));
+      const liveKept = [];
+      for (const v of liveVouchers) {
+        if (v.statusType !== 'unpaid' && v.statusType !== 'paid') continue;
+        liveValid++;
+        if (v.isUnpaid) {
+          liveUnpaidSum += v.amount;
+          if (!changeRefSet.has(String(v.refNo).trim().toUpperCase())) {
+            liveKept.push(v);
+          }
+        }
+      }
+      sumUnpaid = liveUnpaidSum;
+      validCount = liveValid;
+      initialNeed = plan.target - liveUnpaidSum;
+      finalSum = liveUnpaidSum + pendingDelta;
+      diff = plan.target - finalSum;
+      keptUnpaid = liveKept;
+    }
+
+    elTarget.value = plan.targetRaw || solver.formatMoneyVND(plan.target);
+    if (plan.debtAccount) {
+      elDebtAcc.value = plan.debtAccount;
+      syncSettingsBadge();
+    }
+
+    state.activeDateKey = plan.dateKey;
+    state.usingSavedPlan = true;
+    state.readMeta = readMeta || state.readMeta;
+    state.solutionIndex = 0;
+    state.result = {
+      ok: true,
+      target: plan.target,
+      validCount: validCount,
+      sumUnpaid: sumUnpaid,
+      initialNeed: initialNeed,
+      foundExact: Math.abs(diff) === 0,
+      timedOut: false,
+      elapsedMs: 0,
+      skipped: [],
+      fromSavedPlan: true,
+      isFullScan: Boolean(isFullScan),
+      missingCount: missingCount,
+      solutions: [
+        {
+          changes: changes,
+          keptUnpaid: keptUnpaid,
+          changeCount: changes.length,
+          finalSum: finalSum,
+          diff: diff,
+          hasPaidToUnpaid: pendingPaidToUnpaid || changes.some((c) => c.direction === 'PAID_TO_UNPAID')
+        }
+      ]
+    };
+
+    // Update persisted doneRefs in storage
+    plan.doneRefs = changes.filter((c) => state.doneStatus.get(c.voucher.refNo) === 'saved').map((c) => c.voucher.refNo);
+    persistDatePlans();
+    renderResult();
+
+    return {
+      doneCount: doneCount,
+      pendingCount: changes.length - doneCount,
+      totalCount: changes.length
+    };
+  }
+
+  function renderPinnedBar() {
+    const dk = state.activeDateKey;
+    if (!dk || !state.result || !state.result.ok) {
+      elPinnedBox.style.display = 'none';
+      elPinnedBox.innerHTML = '';
+      return;
+    }
+    const sol = getActiveSolution();
+    const total = (sol && sol.changes && sol.changes.length) || 0;
+    let done = 0;
+    if (sol && sol.changes) {
+      for (const ch of sol.changes) {
+        if (state.doneStatus.get(ch.voucher.refNo) === 'saved') done++;
+      }
+    }
+    const pending = Math.max(0, total - done);
+    const hasSaved = Boolean(state.datePlans[dk]);
+    const progressTxt =
+      total === 0
+        ? 'Đã khớp 0 phiếu'
+        : pending === 0
+          ? `✅ Xong ${done}/${total}`
+          : `Xong ${done}/${total} • còn ${pending}`;
+
+    elPinnedBox.style.display = 'block';
+    elPinnedBox.innerHTML = `
+      <div class="mvnp-pinned-bar">
+        <span><strong>📌 Ngày ${esc(dk)}</strong> • ${esc(progressTxt)}</span>
+        <button
+          id="mvnp-btn-reset-date"
+          class="mvnp-btn mvnp-btn-secondary mvnp-btn-xs"
+          type="button"
+          title="Xóa phương án đã lưu của ngày ${esc(dk)} và chạy thuật toán tìm lại từ đầu"
+        >
+          🗑 ${hasSaved ? 'Xóa & Tìm mới' : 'Tìm mới'}
+        </button>
+      </div>
+    `;
+
+    const btnReset = elPinnedBox.querySelector('#mvnp-btn-reset-date');
+    if (btnReset) {
+      btnReset.addEventListener('click', async () => {
+        deleteDatePlan(dk);
+        addLog(`🗑 Đã xóa phương án lưu ngày ${dk} — đang tìm phương án mới...`);
+        await handleSolve(true);
+      });
+    }
+  }
+
+  function renderHistoryDrawer() {
+    const keys = Object.keys(state.datePlans).sort((a, b) => {
+      const ta = (state.datePlans[a] && state.datePlans[a].savedAt) || '';
+      const tb = (state.datePlans[b] && state.datePlans[b].savedAt) || '';
+      return tb.localeCompare(ta);
+    });
+
+    elBtnHistory.textContent = `📅 ${keys.length}`;
+
+    if (keys.length === 0) {
+      elHistoryDrawer.innerHTML =
+        '<div style="font-size:11px;color:#64748b;text-align:center;padding:4px;">Chưa có ngày nào được lưu. Bấm "Tìm ngay" để tự lưu theo ngày.</div>';
+      return;
+    }
+
+    elHistoryDrawer.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;font-size:11px;color:#475569;font-weight:600;">
+        <span>Phương án đã lưu theo ngày (${keys.length})</span>
+        <button id="mvnp-btn-clear-all-hist" class="mvnp-btn mvnp-btn-secondary mvnp-btn-xs" type="button" style="padding:1px 6px;font-size:10px;">
+          Xóa hết
+        </button>
+      </div>
+      ${keys
+        .map((dk) => {
+          const p = state.datePlans[dk];
+          const total = (p.changes && p.changes.length) || 0;
+          const done = (p.doneRefs && p.doneRefs.length) || 0;
+          const isActive = state.activeDateKey === dk;
+          return `
+            <div class="mvnp-history-item ${isActive ? 'active' : ''}">
+              <div style="min-width:0;">
+                <div><strong>${esc(dk)}</strong> • ${esc(solver.formatMoneyVND(p.target))}</div>
+                <div style="font-size:10px;color:#64748b;">
+                  ${total === 0 ? 'Khớp sẵn' : `Đã xong ${done}/${total} phiếu`}
+                </div>
+              </div>
+              <div class="mvnp-row" style="gap:4px;">
+                <button type="button" class="mvnp-btn mvnp-btn-primary mvnp-btn-xs mvnp-hist-load" data-dk="${esc(dk)}">Nạp</button>
+                <button type="button" class="mvnp-btn mvnp-btn-secondary mvnp-btn-xs mvnp-hist-del" data-dk="${esc(dk)}" title="Xóa lịch sử ngày này">✕</button>
+              </div>
+            </div>
+          `;
+        })
+        .join('')}
+    `;
+
+    const clearAllBtn = elHistoryDrawer.querySelector('#mvnp-btn-clear-all-hist');
+    if (clearAllBtn) {
+      clearAllBtn.addEventListener('click', () => {
+        state.datePlans = {};
+        state.usingSavedPlan = false;
+        persistDatePlans();
+        renderPinnedBar();
+        setStatus('info', '🗑 Đã xóa toàn bộ lịch sử phương án đã lưu.');
+      });
+    }
+
+    elHistoryDrawer.querySelectorAll('.mvnp-hist-load').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const dk = btn.getAttribute('data-dk');
+        const plan = state.datePlans[dk];
+        if (!plan) return;
+        const peek = reader.peekVisibleTable ? reader.peekVisibleTable() : { ok: false, visibleRows: [] };
+        const liveRows = peek.ok && peek.dateKey === dk ? peek.visibleRows : [];
+        const stats = applySavedPlan(plan, liveRows, false, null);
+        elHistoryDrawer.classList.remove('open');
+        setStatus(
+          'info',
+          `📌 Đã nạp phương án ngày <strong>${esc(dk)}</strong> (${stats.doneCount}/${stats.totalCount} xong, còn ${stats.pendingCount} phiếu). Bấm <strong>Tìm ngay</strong> khi đang lọc ngày ${esc(dk)} để đối chiếu đủ toàn bảng.`
+        );
+      });
+    });
+
+    elHistoryDrawer.querySelectorAll('.mvnp-hist-del').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const dk = btn.getAttribute('data-dk');
+        deleteDatePlan(dk);
+        setStatus('info', `🗑 Đã xóa phương án lưu ngày <strong>${esc(dk)}</strong>. Lần bấm "Tìm ngay" tới sẽ tìm lại từ đầu.`);
+      });
+    });
+  }
+
+  loadDatePlans();
+
+  // Lightweight online update check against GitHub Pages version.json (cached 15m per tab)
+  function compareSemver(a, b) {
+    const pa = String(a || '0').split('.').map((n) => parseInt(n, 10) || 0);
+    const pb = String(b || '0').split('.').map((n) => parseInt(n, 10) || 0);
+    const len = Math.max(pa.length, pb.length);
+    for (let i = 0; i < len; i++) {
+      const va = pa[i] || 0;
+      const vb = pb[i] || 0;
+      if (va !== vb) return va > vb ? 1 : -1;
+    }
+    return 0;
+  }
+
+  function showUpdateBannerIfNewer(meta) {
+    if (!meta || !meta.version) return;
+    if (compareSemver(meta.version, EXT_VERSION) <= 0) return;
+    const url = meta.pageUrl || 'https://infoluka02.github.io/misa-vnpay-auto/';
+    elUpdateBox.style.display = 'block';
+    elUpdateBox.innerHTML = `
+      <div class="mvnp-update-banner">
+        <span>🔔 Có bản mới v${esc(meta.version)} (hiện tại v${esc(EXT_VERSION)})</span>
+        <a href="${esc(url)}" target="_blank" rel="noopener noreferrer">Cập nhật ↗</a>
+      </div>
+    `;
+    if (!launcher.innerHTML.includes('🔔')) {
+      launcher.innerHTML = '<span>⚡</span><span>VNPay Đối chiếu 🔔</span>';
+    }
+  }
+
+  async function checkForOnlineUpdate() {
+    try {
+      const cachedRaw = sessionStorage.getItem(UPDATE_CACHE_KEY);
+      if (cachedRaw) {
+        const cached = JSON.parse(cachedRaw);
+        if (cached && Date.now() - cached.checkedAt < 15 * 60 * 1000) {
+          showUpdateBannerIfNewer(cached.meta);
+          return;
+        }
+      }
+      const resp = await fetch(`${UPDATE_JSON_URL}?t=${Date.now()}`, { cache: 'no-store' });
+      if (!resp.ok) return;
+      const meta = await resp.json();
+      sessionStorage.setItem(UPDATE_CACHE_KEY, JSON.stringify({ checkedAt: Date.now(), meta: meta }));
+      showUpdateBannerIfNewer(meta);
+    } catch (_) {
+      // Offline or not deployed yet — stay completely silent
+    }
+  }
+
+  setTimeout(checkForOnlineUpdate, 2500);
+
+  function savePrefs() {
+    syncSettingsBadge();
+    try {
+      if (chrome && chrome.storage && chrome.storage.local) {
+        chrome.storage.local.set({
+          mvnp_last_target: elTarget.value.trim(),
+          mvnp_debt_acc: elDebtAcc.value.trim() || '1388',
+          mvnp_max_changes: Number(elMaxChanges.value) || 10
+        });
+      }
+    } catch (_) {}
+  }
+
+  function addLog(msg, autoOpen) {
+    state.logs.push(`[${timeStr()}] ${msg}`);
+    if (state.logs.length > 120) state.logs.shift();
+    elLogWrap.style.display = 'block';
+    elLog.textContent = state.logs.join('\n');
+    if (autoOpen || String(msg || '').includes('❌')) {
+      setLogExpanded(true);
+    } else {
+      elLogTitle.textContent = `${logExpanded ? '▾' : '▸'} Nhật ký (${state.logs.length})`;
+      if (logExpanded) elLog.scrollTop = elLog.scrollHeight;
+    }
+    syncDockVisibility();
+  }
+
+  function setStatus(kind, html) {
+    if (!html) {
+      elStatus.innerHTML = '';
+      return;
+    }
+    elStatus.innerHTML = `<div class="mvnp-alert mvnp-alert-${kind}">${html}</div>`;
+  }
+
+  function getActiveSolution() {
+    if (!state.result || !state.result.ok || !state.result.solutions.length) return null;
+    return state.result.solutions[state.solutionIndex] || state.result.solutions[0];
+  }
+
+  function syncSelectionFromSolution() {
+    state.selectedRefs = new Set();
+    const sol = getActiveSolution();
+    if (!sol) return;
+    for (const ch of sol.changes) {
+      state.selectedRefs.add(ch.voucher.refNo);
+    }
+  }
+
+  function updateRunningUi(isRunning) {
+    elBtnSolve.disabled = isRunning;
+    elBtnRunAll.disabled = isRunning;
+    elBtnStop.disabled = !isRunning;
+    panel.querySelectorAll('.mvnp-item-action-btn, #mvnp-btn-resume-now, #mvnp-btn-resume-lock').forEach((b) => {
+      b.disabled = isRunning;
+    });
+  }
+
+  function findPlannedChangeForRef(refNo) {
+    if (!refNo) return null;
+    const key = String(refNo).trim().toUpperCase();
+    const sol = getActiveSolution();
+    if (sol && Array.isArray(sol.changes)) {
+      const hit = sol.changes.find((c) => c.voucher && String(c.voucher.refNo).trim().toUpperCase() === key);
+      if (hit) return hit;
+    }
+    return state.savedTargets.get(key) || null;
+  }
+
+  function phaseLabel(phase) {
+    if (phase === 'POSTED_VIEW') return 'Đã ghi sổ (sẽ Bỏ ghi → Sửa)';
+    if (phase === 'UNPOSTED_VIEW') return 'Đã bỏ ghi (chờ Sửa / Ghi sổ)';
+    if (phase === 'EDITING') return 'Đang ở chế độ Sửa';
+    return 'Đang mở chứng từ';
+  }
+
+  function refreshResumeBanner(force) {
+    if (panel.classList.contains('hidden')) return;
+    const hasDetail = Boolean(editor.findVoucherDetailContainer && editor.findVoucherDetailContainer());
+    if (!hasDetail) {
+      if (state.resumeSignature !== 'NONE') {
+        state.resumeSignature = 'NONE';
+        elResume.style.display = 'none';
+        elResume.innerHTML = '';
+        // Hide auto-controls if there is no active solution list either
+        const sol = getActiveSolution();
+        if (!sol || !sol.changes || sol.changes.length === 0) {
+          elAutoControls.style.display = 'none';
+          syncDockVisibility();
+        }
+      }
+      return;
+    }
+
+    const openRef = (editor.getCurrentlyOpenRefNo && editor.getCurrentlyOpenRefNo()) || '(phiếu đang mở)';
+    const phase = (editor.getOpenVoucherPhase && editor.getOpenVoucherPhase()) || 'UNKNOWN';
+    const planned = findPlannedChangeForRef(openRef);
+    const debtAcc = elDebtAcc.value.trim() || '1388';
+    const isRunningNow = editor.isRunning();
+    const dir = planned ? planned.direction : state.manualResumeDir;
+    const sig = `${openRef}|${phase}|${planned ? 'P' : 'M'}|${dir}|${debtAcc}|${isRunningNow ? 1 : 0}`;
+
+    // Always ensure the Auto-save checkbox + Stop row is visible when a voucher detail is open
+    const sol = getActiveSolution();
+    const hasList = Boolean(sol && sol.changes && sol.changes.length > 0);
+    elAutoControls.style.display = 'flex';
+    elBtnRunAll.style.display = hasList ? '' : 'none';
+    syncDockVisibility();
+
+    if (!force && sig === state.resumeSignature) return;
+    state.resumeSignature = sig;
+
+    const dirBadgeHtml = planned
+      ? planned.direction === 'UNPAID_TO_PAID'
+        ? '<span class="mvnp-tag mvnp-tag-pink">💵 Chưa TT → Đã TT (Tiền mặt)</span>'
+        : `<span class="mvnp-tag mvnp-tag-green">🔷 Đã TT → Chưa TT | TK ${esc(debtAcc)}</span>`
+      : `<select id="mvnp-resume-dir" style="font-size:11.5px;padding:3px 6px;border-radius:6px;border:1px solid #94a3b8;background:#fff;">
+           <option value="UNPAID_TO_PAID" ${state.manualResumeDir === 'UNPAID_TO_PAID' ? 'selected' : ''}>💵 Chưa TT → Đã TT (Tiền mặt)</option>
+           <option value="PAID_TO_UNPAID" ${state.manualResumeDir === 'PAID_TO_UNPAID' ? 'selected' : ''}>🔷 Đã TT → Chưa TT (TK ${esc(debtAcc)})</option>
+         </select>`;
+
+    elResume.style.display = 'block';
+    elResume.innerHTML = `
+      <div class="mvnp-resume-box">
+        <div class="mvnp-resume-meta">
+          <span><strong>📂 Đang mở: ${esc(openRef)}</strong></span>
+          <span class="mvnp-tag mvnp-tag-amber">${esc(phaseLabel(phase))}</span>
+        </div>
+        <div class="mvnp-row" style="justify-content:space-between;flex-wrap:wrap;gap:5px;">
+          <div>${dirBadgeHtml}</div>
+          <div class="mvnp-row" style="gap:4px;">
+            <button
+              id="mvnp-btn-resume-lock"
+              class="mvnp-btn mvnp-btn-secondary mvnp-btn-xs"
+              type="button"
+              ${isRunningNow ? 'disabled' : ''}
+              title="Loại phiếu này (không thể bỏ ghi/sửa) và tìm phương án thay thế khác"
+            >
+              🔒 Loại
+            </button>
+            <button
+              id="mvnp-btn-resume-now"
+              class="mvnp-btn mvnp-btn-info mvnp-btn-xs"
+              type="button"
+              ${isRunningNow ? 'disabled' : ''}
+              title="Nhận diện bước hiện tại (đã Bỏ ghi / đang Sửa / đã Cất...) và chạy tiếp các bước còn lại"
+            >
+              ▶ Tiếp tục bước dở
+            </button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    const selDir = elResume.querySelector('#mvnp-resume-dir');
+    if (selDir) {
+      selDir.addEventListener('change', () => {
+        state.manualResumeDir = selDir.value;
+      });
+    }
+
+    const btnResumeLock = elResume.querySelector('#mvnp-btn-resume-lock');
+    if (btnResumeLock) {
+      btnResumeLock.addEventListener('click', async () => {
+        const curRef = (editor.getCurrentlyOpenRefNo && editor.getCurrentlyOpenRefNo()) || openRef;
+        if (!curRef || curRef.startsWith('(')) return;
+        addLog(`🔒 Người dùng loại phiếu ${curRef} → tìm phương án thay thế...`);
+        await lockVoucherAndFindAlternative(curRef, 'Không sửa được / đã loại thủ công');
+      });
+    }
+
+    const btnResume = elResume.querySelector('#mvnp-btn-resume-now');
+    if (btnResume) {
+      btnResume.addEventListener('click', async () => {
+        const curRef = (editor.getCurrentlyOpenRefNo && editor.getCurrentlyOpenRefNo()) || openRef;
+        const matched = findPlannedChangeForRef(curRef);
+        const chosenDir = matched ? matched.direction : state.manualResumeDir;
+        const changeItem = matched || {
+          voucher: { refNo: curRef, invNo: '', pageNumber: 1 },
+          direction: chosenDir,
+          amount: 0,
+          shortLabel:
+            chosenDir === 'UNPAID_TO_PAID' ? 'Chưa TT → Đã TT (Tiền mặt)' : `Đã TT → Chưa TT (TK ${debtAcc})`,
+          needsAccount1388: chosenDir === 'PAID_TO_UNPAID'
+        };
+        await executeChanges([changeItem], { fromResume: true });
+      });
+    }
+  }
+
+  function renderResult() {
+    const res = state.result;
+    if (!res || !res.ok) {
+      elSummary.innerHTML = '';
+      elSolutions.innerHTML = '';
+      elList.innerHTML = '';
+      elMidSection.style.display = 'none';
+      elAutoControls.style.display = 'none';
+      renderPinnedBar();
+      renderLockedBar();
+      syncDockVisibility();
+      refreshResumeBanner(true);
+      return;
+    }
+
+    const sol = getActiveSolution();
+    persistActiveTargets(sol);
+
+    const doneRefSet = new Set();
+    for (const [ref, st] of state.doneStatus.entries()) {
+      if (st === 'saved') doneRefSet.add(ref);
+    }
+    const lockedRefSet = new Set(Array.from(state.lockedRefs.values()).map((x) => x.refNo));
+    reader.setHighlightsFromSolution(sol, doneRefSet, lockedRefSet);
+    renderPinnedBar();
+    renderLockedBar();
+
+    const diffClass = sol.diff === 0 ? 'ok' : 'err';
+    const needSign = res.initialNeed > 0 ? '+' : '';
+    const needHint =
+      res.initialNeed < 0
+        ? 'Âm: Chưa TT → Đã TT'
+        : res.initialNeed > 0
+          ? 'Dương: Đã TT → Chưa TT (TK 1388)'
+          : 'Đã khớp!';
+
+    const pagesInfo =
+      state.readMeta && state.readMeta.pagesScanned > 1
+        ? ` / ${state.readMeta.pagesScanned} trang`
+        : '';
+
+    const sumLabel = res.fromSavedPlan && res.isFullScan ? 'Chưa TT hiện tại' : 'Chưa TT ban đầu';
+    const needLabel = res.fromSavedPlan && res.isFullScan ? 'Còn lệch hiện tại' : 'Chênh lệch ban đầu';
+
+    elSummary.innerHTML = `
+      <div class="mvnp-summary">
+        <div>
+          <div class="mvnp-stat-label">Mục tiêu VNPay</div>
+          <div class="mvnp-stat-val">${esc(solver.formatMoneyVND(res.target))}</div>
+        </div>
+        <div>
+          <div class="mvnp-stat-label">${sumLabel} (${res.validCount} phiếu${esc(pagesInfo)})</div>
+          <div class="mvnp-stat-val">${esc(solver.formatMoneyVND(res.sumUnpaid))}</div>
+        </div>
+        <div>
+          <div class="mvnp-stat-label">${needLabel}</div>
+          <div class="mvnp-stat-val ${res.initialNeed === 0 ? 'ok' : 'warn'}" title="${esc(needHint)}">
+            ${esc(needSign + solver.formatMoneyVND(res.initialNeed))}
+          </div>
+        </div>
+        <div>
+          <div class="mvnp-stat-label">Tổng sau chọn (Lệch)</div>
+          <div class="mvnp-stat-val ${diffClass}">
+            ${esc(solver.formatMoneyVND(sol.finalSum))} (${esc(solver.formatMoneyVND(sol.diff))})
+          </div>
+        </div>
+      </div>
+      <div class="mvnp-legend" style="margin-top:6px;">
+        <span class="mvnp-legend-chip mvnp-legend-keep">Giữ Chưa TT</span>
+        <span class="mvnp-legend-chip mvnp-legend-u2p">💵 Chưa → Đã (TM)</span>
+        <span class="mvnp-legend-chip mvnp-legend-p2u">🔷 Đã → Chưa (TK ${esc(elDebtAcc.value.trim() || '1388')})</span>
+      </div>
+    `;
+
+    // Status banner
+    const warnings = [];
+    if (state.readMeta && state.readMeta.warning) warnings.push(state.readMeta.warning);
+    if (res.skipped && res.skipped.length > 0) {
+      warnings.push(`Bỏ qua ${res.skipped.length} dòng không hợp lệ / thanh toán một phần.`);
+    }
+    if (res.timedOut && !res.foundExact) {
+      warnings.push('Hết 5 giây tìm kiếm — đang hiển thị tổ hợp gần nhất.');
+    }
+
+    const totalChanges = sol.changes.length;
+    const doneChanges = sol.changes.filter((c) => state.doneStatus.get(c.voucher.refNo) === 'saved').length;
+    const pendingChanges = Math.max(0, totalChanges - doneChanges);
+
+    if (res.fromSavedPlan) {
+      if (totalChanges > 0 && pendingChanges === 0) {
+        setStatus(
+          'ok',
+          `🎉 <strong>Hoàn tất ${doneChanges}/${totalChanges} phiếu</strong> của ngày ${esc(state.activeDateKey || '')}! (Lệch hiện tại: <strong>${esc(solver.formatMoneyVND(res.initialNeed))}</strong>)`
+        );
+      } else {
+        let msg = `📌 Áp dụng lại phương án đã lưu ngày <strong>${esc(state.activeDateKey || '')}</strong>: đã xong <strong>${doneChanges}/${totalChanges}</strong>, còn <strong>${pendingChanges} phiếu</strong> cần sửa tiếp.`;
+        if (res.missingCount > 0) {
+          msg += ` (Có ${res.missingCount} phiếu không thấy trên bảng hiện tại)`;
+        }
+        if (warnings.length) msg += '<br/>' + warnings.map(esc).join('<br/>');
+        setStatus('info', msg);
+      }
+    } else if (res.foundExact && sol.changeCount === 0) {
+      setStatus('ok', '✅ <strong>Tổng Chưa thanh toán hiện tại đã KHỚP 100%</strong>, không cần sửa phiếu nào!');
+    } else if (res.foundExact) {
+      let msg = `✅ Tìm thấy tổ hợp <strong>KHỚP 100%</strong> với <strong>${sol.changeCount} phiếu</strong> cần chuyển trạng thái (${res.elapsedMs || 0}ms).`;
+      if (sol.hasPaidToUnpaid) {
+        msg += `<br/>⚠️ Có phiếu <strong>Đã TT → Chưa TT</strong>: sẽ tự đổi <strong>TK công nợ → ${esc(elDebtAcc.value.trim() || '1388')}</strong>.`;
+      }
+      if (warnings.length) msg += '<br/>' + warnings.map(esc).join('<br/>');
+      setStatus('ok', msg);
+    } else {
+      let msg = `⚠️ Không tìm thấy tổ hợp khớp tuyệt đối (còn lệch <strong>${esc(solver.formatMoneyVND(sol.diff))}</strong>).`;
+      if (warnings.length) msg += '<br/>' + warnings.map(esc).join('<br/>');
+      setStatus('warn', msg);
+    }
+
+    // Multiple solutions tabs
+    if (res.solutions.length > 1) {
+      elSolutions.innerHTML = `
+        <div class="mvnp-label" style="margin-bottom:4px;">Có ${res.solutions.length} phương án cùng khớp (${sol.changeCount} phiếu):</div>
+        <div class="mvnp-sol-tabs">
+          ${res.solutions
+            .map(
+              (_, idx) => `
+                <button
+                  type="button"
+                  class="mvnp-sol-tab ${idx === state.solutionIndex ? 'active' : ''}"
+                  data-sol-idx="${idx}"
+                >Phương án ${idx + 1}</button>
+              `
+            )
+            .join('')}
+        </div>
+      `;
+      elSolutions.querySelectorAll('.mvnp-sol-tab').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.solutionIndex = Number(btn.getAttribute('data-sol-idx')) || 0;
+          syncSelectionFromSolution();
+          if (state.activeDateKey && state.datePlans[state.activeDateKey]) {
+            saveCurrentPlanForDate(state.activeDateKey);
+          }
+          renderResult();
+        });
+      });
+    } else {
+      elSolutions.innerHTML = '';
+    }
+
+    // Change items list
+    if (sol.changes.length === 0) {
+      elList.innerHTML = '';
+      elMidSection.style.display = res.solutions.length > 1 ? 'flex' : 'none';
+      elAutoControls.style.display = 'none';
+      syncDockVisibility();
+      refreshResumeBanner(true);
+      return;
+    }
+
+    elMidSection.style.display = 'flex';
+    elAutoControls.style.display = 'flex';
+    syncDockVisibility();
+    const debtAcc = elDebtAcc.value.trim() || '1388';
+
+    elList.innerHTML = `
+      <div class="mvnp-list">
+        ${sol.changes
+          .map((ch, idx) => {
+            const ref = ch.voucher.refNo;
+            const isChecked = state.selectedRefs.has(ref);
+            const done = state.doneStatus.get(ref);
+            const dirClass =
+              ch.direction === 'UNPAID_TO_PAID' ? 'dir-unpaid-to-paid' : 'dir-paid-to-unpaid';
+            const tagHtml =
+              ch.direction === 'UNPAID_TO_PAID'
+                ? '<span class="mvnp-tag mvnp-tag-pink">💵 Chưa TT → Đã TT (Tiền mặt)</span>'
+                : `<span class="mvnp-tag mvnp-tag-green">🔷 Đã TT → Chưa TT | TK ${esc(debtAcc)}</span>`;
+            const doneHtml =
+              done === 'saved'
+                ? '<span class="mvnp-tag mvnp-tag-amber">✔ Đã xong</span>'
+                : done === 'filled'
+                  ? '<span class="mvnp-tag mvnp-tag-amber">✎ Đã điền</span>'
+                  : '';
+
+            const peerHtml =
+              ch.duplicatePeers && ch.duplicatePeers.length > 0
+                ? `<div style="font-size:11px;color:#92400e;">
+                    ⚠️ Trùng số tiền với:
+                    <select class="mvnp-peer-select" data-change-idx="${idx}" style="font-size:11px;padding:1px 4px;border-radius:4px;border:1px solid #cbd5e1;">
+                      <option value="${esc(ref)}" selected>${esc(ref)} (đang chọn)</option>
+                      ${ch.duplicatePeers
+                        .map((p) => `<option value="${esc(p.refNo)}">${esc(p.refNo)}${p.invNo ? ' (HĐ ' + esc(p.invNo) + ')' : ''}</option>`)
+                        .join('')}
+                    </select>
+                  </div>`
+                : '';
+
+            const showPageBadge =
+              (state.readMeta && state.readMeta.pagesScanned > 1) ||
+              (ch.voucher.pageNumber && ch.voucher.pageNumber > 1);
+            const pageBadgeHtml = showPageBadge
+              ? `<span style="font-size:10.5px;background:#e2e8f0;color:#334155;padding:1px 5px;border-radius:4px;font-weight:600;">Tr.${esc(ch.voucher.pageNumber || 1)}</span>`
+              : '';
+
+            return `
+              <div class="mvnp-item ${dirClass} ${done ? 'done' : ''}">
+                <div class="mvnp-item-top">
+                  <label style="display:flex;align-items:center;gap:6px;cursor:pointer;flex-wrap:wrap;">
+                    <input type="checkbox" class="mvnp-item-cb" data-ref="${esc(ref)}" ${isChecked ? 'checked' : ''} />
+                    <span class="mvnp-ref">${esc(ref)}</span>
+                    ${pageBadgeHtml}
+                    ${ch.voucher.invNo ? `<span style="font-size:11px;color:#64748b;">HĐ ${esc(ch.voucher.invNo)}</span>` : ''}
+                  </label>
+                  <span class="mvnp-amount">${esc(solver.formatMoneyVND(ch.amount))}</span>
+                </div>
+                <div class="mvnp-row" style="justify-content:space-between;flex-wrap:wrap;">
+                  <div style="display:flex;gap:4px;align-items:center;flex-wrap:wrap;">
+                    ${tagHtml}
+                    ${doneHtml}
+                  </div>
+                  <div style="display:flex;gap:3px;">
+                    <button
+                      type="button"
+                      class="mvnp-btn mvnp-btn-secondary mvnp-btn-xs mvnp-item-action-btn mvnp-btn-lock"
+                      data-change-idx="${idx}"
+                      title="Loại phiếu ${esc(ref)} (không thể sửa/bỏ ghi) và tìm phương án thay thế"
+                    >
+                      🔒
+                    </button>
+                    <button type="button" class="mvnp-btn mvnp-btn-secondary mvnp-btn-xs mvnp-item-action-btn mvnp-btn-open" data-change-idx="${idx}">
+                      Mở
+                    </button>
+                    <button type="button" class="mvnp-btn mvnp-btn-primary mvnp-btn-xs mvnp-item-action-btn mvnp-btn-edit-one" data-change-idx="${idx}">
+                      Tự sửa
+                    </button>
+                  </div>
+                </div>
+                ${peerHtml}
+              </div>
+            `;
+          })
+          .join('')}
+      </div>
+    `;
+
+    // Bind checkboxes
+    elList.querySelectorAll('.mvnp-item-cb').forEach((cb) => {
+      cb.addEventListener('change', () => {
+        const ref = cb.getAttribute('data-ref');
+        if (cb.checked) state.selectedRefs.add(ref);
+        else state.selectedRefs.delete(ref);
+        updateRunAllLabel();
+      });
+    });
+
+    // Bind peer swapper (swap identical-amount voucher)
+    elList.querySelectorAll('.mvnp-peer-select').forEach((sel) => {
+      sel.addEventListener('change', () => {
+        const idx = Number(sel.getAttribute('data-change-idx'));
+        const newRef = sel.value;
+        const ch = sol.changes[idx];
+        if (!ch || newRef === ch.voucher.refNo) return;
+        const peerIdx = ch.duplicatePeers.findIndex((p) => p.refNo === newRef);
+        if (peerIdx === -1) return;
+
+        const oldVoucher = ch.voucher;
+        const newVoucher = ch.duplicatePeers[peerIdx];
+        // Swap in-place
+        ch.duplicatePeers[peerIdx] = oldVoucher;
+        ch.voucher = newVoucher;
+
+        // Keep selection updated
+        if (state.selectedRefs.has(oldVoucher.refNo)) {
+          state.selectedRefs.delete(oldVoucher.refNo);
+          state.selectedRefs.add(newVoucher.refNo);
+        }
+
+        // Update keptUnpaid if UNPAID_TO_PAID
+        if (ch.direction === 'UNPAID_TO_PAID') {
+          const kuIdx = sol.keptUnpaid.findIndex((v) => v.refNo === newVoucher.refNo);
+          if (kuIdx !== -1) sol.keptUnpaid[kuIdx] = oldVoucher;
+        }
+
+        if (state.activeDateKey) saveCurrentPlanForDate(state.activeDateKey);
+        renderResult();
+      });
+    });
+
+    // Bind "🔒" (lock & find alternative) buttons
+    elList.querySelectorAll('.mvnp-btn-lock').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const idx = Number(btn.getAttribute('data-change-idx'));
+        const ch = sol.changes[idx];
+        if (!ch) return;
+        addLog(`🔒 Loại phiếu ${ch.voucher.refNo} khỏi danh sách sửa → tìm phương án khác...`);
+        await lockVoucherAndFindAlternative(ch.voucher.refNo, 'Đã loại thủ công');
+      });
+    });
+
+    // Bind "Mở" buttons
+    elList.querySelectorAll('.mvnp-btn-open').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const idx = Number(btn.getAttribute('data-change-idx'));
+        const ch = sol.changes[idx];
+        if (!ch) return;
+        try {
+          updateRunningUi(true);
+          await editor.openVoucherByRefNo(ch.voucher.refNo, addLog, ch.voucher.pageNumber);
+        } catch (err) {
+          addLog(`❌ ${err.message || err}`);
+        } finally {
+          updateRunningUi(false);
+        }
+      });
+    });
+
+    // Bind "Tự sửa" (single item) buttons
+    elList.querySelectorAll('.mvnp-btn-edit-one').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const idx = Number(btn.getAttribute('data-change-idx'));
+        const ch = sol.changes[idx];
+        if (!ch) return;
+        await executeChanges([ch]);
+      });
+    });
+
+    updateRunAllLabel();
+    refreshResumeBanner(true);
+  }
+
+  function updateRunAllLabel() {
+    const sol = getActiveSolution();
+    if (!sol) return;
+    const count = sol.changes.filter((c) => state.selectedRefs.has(c.voucher.refNo)).length;
+    const modeLabel = elAutoSave.checked ? 'Tự sửa, Cất & Ghi sổ' : 'Tự điền phiếu đầu (An toàn)';
+    elBtnRunAll.textContent = `⚡ ${modeLabel} (${count} phiếu)`;
+  }
+
+  async function executeChanges(changeItems, extraOpts) {
+    if (!changeItems.length) {
+      setStatus('warn', 'Chưa chọn phiếu nào để sửa.');
+      return;
+    }
+
+    const opts = Object.assign(
+      {
+        autoSave: Boolean(elAutoSave.checked),
+        closeAfterSave: true,
+        debtAccount: elDebtAcc.value.trim() || '1388',
+        fromResume: false
+      },
+      extraOpts || {}
+    );
+
+    savePrefs();
+    updateRunningUi(true);
+    setLogExpanded(true);
+    try {
+      const res = await editor.runBatch(changeItems, opts, {
+        onLog: addLog,
+        onItemDone: (refNo, status) => {
+          state.doneStatus.set(refNo, status);
+          if (status === 'saved') {
+            state.selectedRefs.delete(refNo);
+          }
+          if (state.activeDateKey && state.datePlans[state.activeDateKey]) {
+            saveCurrentPlanForDate(state.activeDateKey);
+          }
+          renderResult();
+        }
+      });
+
+      if (res.ok) {
+        if (opts.autoSave || (opts.fromResume && res.completedRefs.length > 0)) {
+          setStatus(
+            'ok',
+            `✅ Đã hoàn tất sửa, Cất & Ghi sổ xong ${res.completedRefs.length}/${changeItems.length} phiếu. Bạn có thể bấm Làm mới trên MISA rồi bấm "Tìm ngay" để xác nhận lệch = 0!`
+          );
+        } else {
+          setStatus(
+            'info',
+            '⏸ Đã điền xong form ở <strong>chế độ An toàn</strong> (chưa bấm Cất). Kiểm tra trên MISA rồi bấm Cất (và Ghi sổ lại nếu cần); khi thấy ổn định hãy tick "Tự bấm Cất, Ghi sổ & Đóng" để chạy toàn bộ.'
+          );
+        }
+      } else if (res.aborted) {
+        setStatus('warn', '🛑 Đã dừng khẩn cấp theo yêu cầu của bạn.');
+      } else if (res.lockedVoucher && res.lockedVoucher.refNo) {
+        // Automatically exclude locked voucher (e.g. linked <Thu tiền>) and find an alternative plan!
+        updateRunningUi(false);
+        await lockVoucherAndFindAlternative(res.lockedVoucher.refNo, res.lockedVoucher.reason);
+        return;
+      } else {
+        setStatus('err', `❌ Dừng vì gặp lỗi: ${esc(res.error)}`);
+      }
+    } finally {
+      updateRunningUi(false);
+      refreshResumeBanner(true);
+    }
+  }
+
+  // Main Solve button (reuses saved plan for the date unless target changed or forceFresh === true)
+  async function handleSolve(forceFresh, solveMeta) {
+    const isForce = forceFresh === true;
+    const lockedNotice = solveMeta && solveMeta.lockedNotice;
+    const rawTarget = elTarget.value.trim();
+    const target = solver.parseMoneyVND(rawTarget);
+    if (!Number.isFinite(target) || target < 0) {
+      setStatus('err', 'Vui lòng nhập số tiền tổng VNPay hợp lệ (VD: 2833025 hoặc 2.833.025).');
+      elTarget.focus();
+      return;
+    }
+
+    savePrefs();
+    elBtnSolve.disabled = true;
+    setStatus('info', '⏳ Đang quét toàn bộ chứng từ trên bảng MISA...');
+
+    try {
+      const readRes = await reader.readAllVouchers((loaded, total, page, totalPages) => {
+        const pageTxt = totalPages && totalPages > 1 ? ` (Trang ${page}/${totalPages})` : '';
+        setStatus(
+          'info',
+          `⏳ Đang quét bảng MISA${pageTxt}: ${loaded}${total ? '/' + total : ''} chứng từ...`
+        );
+      });
+
+      if (!readRes.ok) {
+        setStatus('err', esc(readRes.error));
+        return;
+      }
+
+      state.vouchers = readRes.vouchers;
+      state.readMeta = readRes;
+
+      const dateKey = (reader.deriveDateKey && reader.deriveDateKey(readRes.vouchers)) || 'Chung';
+      const switchedDate = Boolean(state.activeDateKey && state.activeDateKey !== dateKey);
+      state.lastAutoPeekDate = dateKey;
+      const existingPlan = state.datePlans[dateKey];
+
+      // Reuse saved plan for this date when target matches and user did NOT request fresh search
+      if (!isForce && existingPlan && existingPlan.target === target) {
+        const stats = applySavedPlan(existingPlan, readRes.vouchers, true, readRes);
+        const pagesNote = readRes.pagesScanned > 1 ? `, ${readRes.pagesScanned} trang` : '';
+        addLog(
+          `Áp dụng lại phương án lưu ngày ${dateKey} (${readRes.vouchers.length} phiếu${pagesNote}): đã xong ${stats.doneCount}/${stats.totalCount}, còn ${stats.pendingCount} phiếu.`
+        );
+        return;
+      }
+
+      // If switched to a completely different date without a saved plan, reset lockedRefs for the new date
+      if (switchedDate) {
+        state.lockedRefs.clear();
+        if (existingPlan && Array.isArray(existingPlan.lockedRefs)) {
+          for (const lk of existingPlan.lockedRefs) {
+            const refStr = typeof lk === 'string' ? lk : lk && lk.refNo;
+            if (refStr) {
+              state.lockedRefs.set(String(refStr).trim().toUpperCase(), {
+                refNo: refStr,
+                reason: (lk && lk.reason) || 'Không thể sửa'
+              });
+            }
+          }
+        }
+      }
+
+      // Fresh solve for this date (or new target), ALWAYS excluding locked/immutable vouchers!
+      state.doneStatus.clear();
+      const maxChanges = Math.max(1, Math.min(20, Number(elMaxChanges.value) || 10));
+      const excludedRefs = Array.from(state.lockedRefs.keys());
+      const solveRes = solver.solveReconciliation(readRes.vouchers, target, {
+        maxChanges: maxChanges,
+        timeLimitMs: 5000,
+        maxSolutions: 5,
+        excludedRefs: excludedRefs
+      });
+
+      state.result = solveRes;
+      state.solutionIndex = 0;
+      state.activeDateKey = dateKey;
+      state.usingSavedPlan = false;
+
+      if (!solveRes.ok) {
+        setStatus('err', esc(solveRes.error));
+        renderResult();
+        return;
+      }
+
+      syncSelectionFromSolution();
+      saveCurrentPlanForDate(dateKey);
+      renderResult();
+
+      if (lockedNotice) {
+        const sol = getActiveSolution();
+        setStatus(
+          'warn',
+          `🔒 Phiếu <strong>${esc(lockedNotice.refNo)}</strong> không thể bỏ ghi (${esc(lockedNotice.reason)}). Đã tự loại <strong>${esc(lockedNotice.refNo)}</strong> và tìm ra phương án thay thế mới: <strong>${sol ? sol.changeCount : 0} phiếu</strong> (lệch <strong>${sol ? esc(solver.formatMoneyVND(sol.diff)) : '0'}</strong>)!`
+        );
+      }
+
+      const pagesNote = readRes.pagesScanned > 1 ? `, ${readRes.pagesScanned} trang` : '';
+      const lockNote = excludedRefs.length > 0 ? `, loại ${excludedRefs.length} phiếu khóa` : '';
+      addLog(
+        `Đối chiếu mới & đã lưu ngày ${dateKey} (${readRes.vouchers.length} phiếu${pagesNote}${lockNote}, nguồn ${readRes.source}): Mục tiêu ${solver.formatMoneyVND(target)}, Chưa TT ${solver.formatMoneyVND(solveRes.sumUnpaid)}, cần đổi ${solveRes.solutions[0].changeCount} phiếu.`
+      );
+    } catch (err) {
+      setStatus('err', `Lỗi đọc/đối chiếu: ${esc(err.message || err)}`);
+    } finally {
+      elBtnSolve.disabled = false;
+    }
+  }
+
+  // Wire events: draggable launcher pill (drag to move, click without drag to open)
+  let lDragging = false;
+  let lMoved = false;
+  let lStartX = 0;
+  let lStartY = 0;
+  let lOrigLeft = 0;
+  let lOrigTop = 0;
+
+  launcher.addEventListener('mousedown', (e) => {
+    if (e.button !== 0) return;
+    lDragging = true;
+    lMoved = false;
+    const rect = launcher.getBoundingClientRect();
+    lStartX = e.clientX;
+    lStartY = e.clientY;
+    lOrigLeft = rect.left;
+    lOrigTop = rect.top;
+  });
+
+  window.addEventListener('mousemove', (e) => {
+    if (!lDragging) return;
+    const dx = e.clientX - lStartX;
+    const dy = e.clientY - lStartY;
+    if (!lMoved && Math.hypot(dx, dy) < 5) return;
+    lMoved = true;
+    const maxL = window.innerWidth - launcher.offsetWidth - 6;
+    const maxT = window.innerHeight - launcher.offsetHeight - 6;
+    const nextL = Math.max(6, Math.min(maxL, lOrigLeft + dx));
+    const nextT = Math.max(6, Math.min(maxT, lOrigTop + dy));
+    launcher.style.right = 'auto';
+    launcher.style.bottom = 'auto';
+    launcher.style.left = nextL + 'px';
+    launcher.style.top = nextT + 'px';
+  });
+
+  window.addEventListener('mouseup', () => {
+    if (!lDragging) return;
+    lDragging = false;
+    if (lMoved) {
+      try {
+        const r = launcher.getBoundingClientRect();
+        localStorage.setItem(LAUNCHER_POS_KEY, JSON.stringify({ left: Math.round(r.left), top: Math.round(r.top) }));
+      } catch (_) {}
+    }
+  });
+
+  launcher.addEventListener('click', () => {
+    if (lMoved) {
+      lMoved = false;
+      return;
+    }
+    launcher.classList.add('hidden');
+    panel.classList.remove('hidden');
+    refreshResumeBanner(true);
+    syncTableAndAutoRestore();
+    if (!editor.findVoucherDetailContainer || !editor.findVoucherDetailContainer()) {
+      elTarget.focus();
+    }
+  });
+
+  elBtnHistory.addEventListener('click', () => {
+    elHistoryDrawer.classList.toggle('open');
+    elSettingsDrawer.classList.remove('open');
+    renderHistoryDrawer();
+  });
+
+  elBtnSettings.addEventListener('click', () => {
+    elSettingsDrawer.classList.toggle('open');
+    elHistoryDrawer.classList.remove('open');
+  });
+
+  elLogToggle.addEventListener('click', () => {
+    setLogExpanded(!logExpanded);
+  });
+
+  elBtnMinimize.addEventListener('click', () => {
+    panel.classList.add('hidden');
+    launcher.classList.remove('hidden');
+  });
+
+  elBtnSolve.addEventListener('click', () => handleSolve(false));
+  elTarget.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') handleSolve(false);
+  });
+
+  elAutoSave.addEventListener('change', () => {
+    updateRunAllLabel();
+    refreshResumeBanner(true);
+  });
+  elDebtAcc.addEventListener('change', () => {
+    savePrefs();
+    refreshResumeBanner(true);
+  });
+
+  elBtnRunAll.addEventListener('click', async () => {
+    const sol = getActiveSolution();
+    if (!sol) return;
+    const items = sol.changes.filter(
+      (c) => state.selectedRefs.has(c.voucher.refNo) && state.doneStatus.get(c.voucher.refNo) !== 'saved'
+    );
+    await executeChanges(items);
+  });
+
+  elBtnStop.addEventListener('click', () => {
+    editor.abort();
+    addLog('Đang gửi lệnh dừng khẩn cấp...');
+  });
+
+  // Global ESC emergency stop when automation is running (physical keypress only)
+  window.addEventListener('keydown', (e) => {
+    if (e.isTrusted && e.key === 'Escape' && editor.isRunning()) {
+      editor.abort();
+      addLog('Nhấn ESC — kích hoạt dừng khẩn cấp!');
+    }
+  });
+
+  elBtnClearHl.addEventListener('click', () => {
+    reader.clearHighlights();
+    addLog('Đã xóa màu đánh dấu trên bảng MISA.');
+  });
+
+  elBtnCopyRes.addEventListener('click', async () => {
+    const sol = getActiveSolution();
+    const res = state.result;
+    if (!sol || !res) {
+      setStatus('warn', 'Chưa có kết quả đối chiếu để copy.');
+      return;
+    }
+    const debtAcc = elDebtAcc.value.trim() || '1388';
+    const lines = [
+      `KET QUA DOI CHIEU VNPAY (${new Date().toLocaleDateString('vi-VN')}):`,
+      `- Muc tieu VNP: ${solver.formatMoneyVND(res.target)}`,
+      `- Tong Chua TT ban dau: ${solver.formatMoneyVND(res.sumUnpaid)}`,
+      `- Tong sau chon: ${solver.formatMoneyVND(sol.finalSum)} (Lech: ${solver.formatMoneyVND(sol.diff)})`,
+      `- So phieu can chuyen: ${sol.changeCount}`
+    ];
+    for (const ch of sol.changes) {
+      const note =
+        ch.direction === 'UNPAID_TO_PAID'
+          ? 'Chua TT -> Da TT (Tien mat)'
+          : `Da TT -> Chua TT [Sua TK cong no -> ${debtAcc}]`;
+      lines.push(`  • ${ch.voucher.refNo} | HD ${ch.voucher.invNo || '-'} | ${solver.formatMoneyVND(ch.amount)} | ${note}`);
+    }
+    try {
+      await navigator.clipboard.writeText(lines.join('\n'));
+      setStatus('ok', '📋 Đã copy kết quả đối chiếu vào Clipboard.');
+    } catch (_) {
+      addLog(lines.join('\n'));
+      setStatus('info', 'Đã xuất kết quả vào khung log bên dưới.');
+    }
+  });
+
+  if (elBtnRecord && recorder) {
+    elBtnRecord.addEventListener('click', async () => {
+      if (!recorder.isRecording()) {
+        recorder.start((count, lastStep) => {
+          elBtnRecord.textContent = `⏹ Dừng & Copy (${count})`;
+          if (lastStep && lastStep.type === 'click' && lastStep.target) {
+            const label =
+              lastStep.target.text ||
+              lastStep.target.title ||
+              (lastStep.target.cell ? `Ô [${lastStep.target.cell.colHeader}]` : lastStep.target.tag);
+            addLog(`🔴 [REC #${count}] Click: ${label}`);
+          } else if (lastStep && lastStep.type === 'dialog_appeared') {
+            addLog(`🔴 [REC #${count}] Hộp thoại MISA: ${(lastStep.dialogButtons || []).join(' / ')}`);
+          }
+        });
+        elBtnRecord.classList.add('recording');
+        elBtnRecord.textContent = `⏹ Dừng & Copy (${recorder.getStepCount()})`;
+        setStatus(
+          'warn',
+          '🔴 <strong>Đang ghi thao tác trên MISA...</strong> Bạn cứ thao tác tay 1 vòng hoàn chỉnh (Bỏ ghi → Sửa → đổi trạng thái/TK 1388 → Cất → Ghi sổ → Đóng), xong bấm <strong>⏹ Dừng & Copy</strong> để gửi lại (đã ẩn tên KH & số tiền).'
+        );
+        addLog('🔴 Bắt đầu ghi thao tác (Record)...');
+      } else {
+        const payload = recorder.stop();
+        elBtnRecord.classList.remove('recording');
+        elBtnRecord.textContent = '🔴 Record';
+        const json = JSON.stringify(payload, null, 2);
+        try {
+          await navigator.clipboard.writeText(json);
+          setStatus(
+            'ok',
+            `📋 Đã dừng ghi & copy <strong>${payload.stepCount} bước thao tác</strong> vào Clipboard! Bạn chỉ cần dán (Ctrl+V) gửi vào chat để cập nhật tool chuẩn 100%.`
+          );
+          addLog(`⏹ Dừng ghi — đã copy ${payload.stepCount} bước vào Clipboard.`);
+        } catch (_) {
+          addLog(json);
+          setStatus(
+            'info',
+            `⏹ Đã dừng ghi (${payload.stepCount} bước) và xuất JSON vào khung log bên dưới.`
+          );
+        }
+      }
+    });
+  }
+
+  /**
+   * When on the MISA list table (/app/SA/SAVoucher):
+   * 1) Rebind & keep highlights painted after returning from a voucher detail view.
+   * 2) Auto-restore a saved plan whenever the filtered MISA date matches a saved date.
+   * 3) Live-sync visible rows so manually edited vouchers automatically mark "✔ Đã xong"!
+   */
+  function syncTableAndAutoRestore() {
+    if (!state.datePlansLoaded || editor.isRunning()) return;
+    if (editor.findVoucherDetailContainer && editor.findVoucherDetailContainer()) return;
+
+    if (reader.rebindAndPaintHighlights) {
+      reader.rebindAndPaintHighlights();
+    }
+
+    if (!reader.peekVisibleTable) return;
+    const peek = reader.peekVisibleTable();
+    if (!peek.ok || !peek.dateKey) return;
+
+    // 1. Auto-restore saved plan when entering/switching to a date that has a saved plan
+    if (peek.dateKey !== state.lastAutoPeekDate) {
+      state.lastAutoPeekDate = peek.dateKey;
+      const saved = state.datePlans[peek.dateKey];
+      if (saved && state.activeDateKey !== peek.dateKey) {
+        const stats = applySavedPlan(saved, peek.visibleRows, false, null);
+        addLog(
+          `📌 Tự động nạp phương án đã lưu ngày ${peek.dateKey} (${stats.doneCount}/${stats.totalCount} xong, còn ${stats.pendingCount} phiếu).`
+        );
+        return;
+      }
+    }
+
+    // 2. Live-sync manual edits on visible rows for the currently active date plan
+    if (state.activeDateKey === peek.dateKey && state.result && state.result.ok) {
+      const sol = getActiveSolution();
+      if (!sol || !sol.changes || sol.changes.length === 0) return;
+
+      const visMap = new Map();
+      for (const v of peek.visibleRows) {
+        if (v && v.refNo) visMap.set(String(v.refNo).trim().toUpperCase(), v);
+      }
+
+      let changed = false;
+      for (const ch of sol.changes) {
+        const ref = ch.voucher && ch.voucher.refNo;
+        if (!ref) continue;
+        const live = visMap.get(String(ref).trim().toUpperCase());
+        if (!live) continue;
+
+        const doneNow = isVoucherMatchingPlanDone(live, ch.direction);
+        const wasDone = state.doneStatus.get(ref) === 'saved';
+
+        if (doneNow && !wasDone) {
+          state.doneStatus.set(ref, 'saved');
+          state.selectedRefs.delete(ref);
+          changed = true;
+        } else if (!doneNow && wasDone) {
+          state.doneStatus.delete(ref);
+          state.selectedRefs.add(ref);
+          changed = true;
+        }
+      }
+
+      if (changed) {
+        if (state.datePlans[state.activeDateKey]) {
+          saveCurrentPlanForDate(state.activeDateKey);
+        }
+        renderResult();
+      }
+    }
+  }
+
+  // Live watcher for open voucher Resume bar + list table auto-restore & manual-edit sync
+  setInterval(() => {
+    refreshResumeBanner(false);
+    syncTableAndAutoRestore();
+  }, 750);
+
+  elBtnDebugDom.addEventListener('click', async () => {
+    const snap = editor.captureFormStructure();
+    const json = JSON.stringify(snap, null, 2);
+    try {
+      await navigator.clipboard.writeText(json);
+      setStatus(
+        'info',
+        `📋 Đã copy cấu trúc DOM Form (${snap.detailDetected ? 'đã nhận diện màn hình phiếu' : 'màn hình danh sách'}) vào Clipboard. Bạn có thể dán gửi lại nếu cần tinh chỉnh nút bấm MISA.`
+      );
+    } catch (_) {
+      addLog(json);
+      setStatus('info', 'Đã in cấu trúc DOM vào khung log.');
+    }
+  });
+
+  // Draggable header
+  const dragHandle = panel.querySelector('#mvnp-drag-handle');
+  let dragging = false;
+  let dragOffsetX = 0;
+  let dragOffsetY = 0;
+
+  dragHandle.addEventListener('mousedown', (e) => {
+    if (e.target.closest('button')) return;
+    dragging = true;
+    const rect = panel.getBoundingClientRect();
+    dragOffsetX = e.clientX - rect.left;
+    dragOffsetY = e.clientY - rect.top;
+    panel.style.right = 'auto';
+    panel.style.bottom = 'auto';
+    panel.style.left = rect.left + 'px';
+    panel.style.top = rect.top + 'px';
+  });
+
+  window.addEventListener('mousemove', (e) => {
+    if (!dragging) return;
+    const maxL = window.innerWidth - 100;
+    const maxT = window.innerHeight - 60;
+    const nextL = Math.max(0, Math.min(maxL, e.clientX - dragOffsetX));
+    const nextT = Math.max(0, Math.min(maxT, e.clientY - dragOffsetY));
+    panel.style.left = nextL + 'px';
+    panel.style.top = nextT + 'px';
+  });
+
+  window.addEventListener('mouseup', () => {
+    dragging = false;
+  });
+})();
