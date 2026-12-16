@@ -164,4 +164,19 @@ assert.equal(solver.classifyPaymentStatus('Thanh toán một phần'), 'partial'
   assert.equal(res.solutions[0].changes[0].duplicatePeers.length, 0);
 }
 
+// 11. Locking by Số hóa đơn (INV:00005200 / 00005200) works even if Số chứng từ changes
+{
+  const vouchers = [
+    { key: 'INV:00005200', invNo: '00005200', refNo: 'PT10819', amount: '32.500', statusText: 'Chưa thanh toán' },
+    { key: 'INV:00005201', invNo: '00005201', refNo: 'PT10820', amount: '100.000', statusText: 'Chưa thanh toán' },
+    { key: 'INV:00005202', invNo: '00005202', refNo: 'PT10821', amount: '70.000', statusText: 'Chưa thanh toán' },
+    { key: 'INV:00005203', invNo: '00005203', refNo: 'PT10822', amount: '37.500', statusText: 'Đã thanh toán' }
+  ];
+  const res = solver.solveReconciliation(vouchers, 170000, { excludedRefs: ['INV:00005200'] });
+  assert.equal(res.foundExact, true);
+  assert.equal(res.lockedCount, 1);
+  const invs = res.solutions[0].changes.map((c) => c.voucher.invNo).sort();
+  assert.deepEqual(invs, ['00005202', '00005203']);
+}
+
 console.log('ALL SOLVER TESTS PASSED!');

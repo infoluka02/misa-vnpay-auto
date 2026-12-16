@@ -1,7 +1,7 @@
 # Project Context — MISA VNPay Auto Reconcile (Chrome Extension)
 
 > **Origin conversation:** [Tự Động Hóa Đối Chiếu Misa](conversation://e0edfa95-5edd-445b-9ca5-9b605e9bed81)
-> **Current version:** `v1.8.0`
+> **Current version:** `v1.9.0`
 > **Repository:** https://github.com/infoluka02/misa-vnpay-auto
 > **Update Server (GitHub Pages):** https://infoluka02.github.io/misa-vnpay-auto/
 
@@ -13,7 +13,8 @@ Tự động hóa quy trình đối chiếu tiền VNPay cuối ngày trên **MI
    - Đọc 100% chứng từ bán hàng trong ngày đã lọc trên MISA (hỗ trợ **đa trang** `|< < 1 > >|` và **bảng cuộn ảo**).
    - So tổng các phiếu `Chưa thanh toán` với mục tiêu VNPay (tối đa 10 ô chuyển, tối đa 5 phương án tối ưu, hỗ trợ đổi phiếu trùng số tiền).
    - Hỗ trợ **loại trừ phiếu khóa (`excludedRefs`)**: các phiếu không thể bỏ ghi (VD đã có phát sinh `<Thu tiền>` / chứng từ liên quan) vẫn giữ nguyên số tiền trong tổng ban đầu nhưng bị khóa không được chọn sửa, tự động tìm phương án thay thế từ các đơn khác.
-3. **Lưu lịch sử & ghim phương án theo Ngày hạch toán (`content.js` + `misa-reader.js`):**
+3. **Theo dõi theo `Số hóa đơn` (`invNo`) & lưu lịch sử theo Ngày hạch toán (`content.js` + `misa-reader.js`):**
+   - Toàn bộ định danh phiếu (tô màu bảng, tìm mở dòng, nhận diện phiếu đang mở, loại trừ phiếu khóa, lưu lịch sử theo ngày, đồng bộ sửa tay) đều khóa theo **`Số hóa đơn` (`INV:<invNo>`)** (dự phòng `REF:<refNo>` nếu phiếu chưa lập hóa đơn), hoàn toàn miễn nhiễm việc MISA tự nhảy lại `Số chứng từ` (`PT...`) khi đổi `Chưa thu tiền` ↔ `Thu tiền ngay`.
    - Tự động lưu phương án đang chọn (kèm danh sách phiếu đã xong & phiếu bị khóa) theo từng ngày (`chrome.storage.local`, giữ 30 ngày gần nhất).
    - Tự áp dụng lại khi F5 / lọc lại ngày đó / bấm `Tìm ngay`, tự gạch `✔ Đã xong` cho các phiếu đã sửa (bằng tay hoặc bằng tool) cho tới khi bấm `🗑 Xóa & Tìm mới`.
 4. **Tự động sửa phiếu chuẩn quy trình MISA (`auto-editor.js`):**
@@ -25,9 +26,9 @@ Tự động hóa quy trình đối chiếu tiền VNPay cuối ngày trên **MI
    - Hỗ trợ **Chế độ An toàn** (dừng trước `Cất`), **`▶ Tiếp tục bước dở`** (nối tiếp từ bất kỳ bước làm tay nào), dừng khẩn cấp `ESC`, bảng màu **tương phản cao cho người mù màu** (Cam đậm / Xanh dương đậm / Vàng tươi), nút kéo thả không che nút MISA, và **`🔴 Record`** ghi thao tác ẩn danh để tinh chỉnh tool.
 
 ## Cấu trúc mã nguồn
-- `manifest.json` — Manifest V3 Chrome Extension (`https://actapp.misa.vn/*`, v1.7.0).
-- `solver.js` — Thuật toán nhánh cận + đa nghiệm + phiếu trùng số tiền + `excludedRefs` (phiếu khóa).
-- `test-solver.mjs` — 10 unit test cho `solver.js` (`node test-solver.mjs` — pass 100%).
+- `manifest.json` — Manifest V3 Chrome Extension (`https://actapp.misa.vn/*`, v1.9.0).
+- `solver.js` — Thuật toán nhánh cận + đa nghiệm + phiếu trùng số tiền + `excludedRefs` (phiếu khóa theo `Số hóa đơn` / `Số chứng từ`).
+- `test-solver.mjs` — 11 unit test cho `solver.js` (`node test-solver.mjs` — pass 100%).
 - `page-hook.js` — Hook thụ động `fetch`/`XHR` ở `MAIN` world để bắt JSON phân trang MISA.
 - `misa-reader.js` — Quét đa trang + cuộn bảng ảo + nhận diện ngày hạch toán + tô màu tương phản cao tự gắn lại sau khi đóng phiếu.
 - `auto-editor.js` — Tự động mở, kiểm tra `Bỏ ghi`/`Sửa`/`Cất`/`Ghi sổ`, xác nhận hộp thoại MISA, sao chép nhanh `1388`, tự loại phiếu `<Thu tiền>`, đóng nút `✕`.

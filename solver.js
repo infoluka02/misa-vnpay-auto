@@ -161,7 +161,13 @@
       const isUnpaid = statusType === 'unpaid';
       const scaledAmount = toScaled(amount);
       const refKey = String((v && v.refNo) || '').normalize('NFC').trim().toUpperCase();
-      const isLocked = Boolean(refKey && excludedSet.has(refKey));
+      const invKey = String((v && v.invNo) || '').normalize('NFC').trim().toUpperCase();
+      const canonKey = String((v && v.key) || '').normalize('NFC').trim().toUpperCase();
+      const isLocked = Boolean(
+        (canonKey && excludedSet.has(canonKey)) ||
+          (invKey && (excludedSet.has(invKey) || excludedSet.has('INV:' + invKey))) ||
+          (refKey && (excludedSet.has(refKey) || excludedSet.has('REF:' + refKey)))
+      );
 
       const item = {
         originalIndex: i,

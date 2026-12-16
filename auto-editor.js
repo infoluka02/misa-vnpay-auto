@@ -250,26 +250,110 @@
   }
 
   /**
-   * Check whether the currently open voucher detail matches refNo (e.g. "Chứng từ bán hàng PT15747").
+   * Read the Số hóa đơn (invNo, e.g. "00005213") of the currently open MISA voucher detail.
+   * 1) Blue numeric link next to "Tham chiếu" (e.g. "XK6071  00005213  ...")
+   * 2) "Diễn giải" input containing "hóa đơn số 00005213"
    */
-  function isVoucherCurrentlyOpen(refNo) {
+  function getCurrentlyOpenInvNo() {
+    const detail = findVoucherDetailContainer();
+    if (!detail) return null;
+
+    // 1. Check "Tham chiếu" row links (numeric invoice number 5..12 digits)
+    const refLabels = Array.from(detail.querySelectorAll('label, span, div')).filter((el) => {
+      if (!isVisible(el) || el.children.length > 2) return false;
+      const t = norm(el.innerText || el.textContent);
+      return t === 'tham chiếu' || t === 'tham chieu';
+    });
+    for (const lbl of refLabels) {
+      const lr = lbl.getBoundingClientRect();
+      const links = Array.from(detail.querySelectorAll('a, span, button, div')).filter((el) => {
+        if (!isVisible(el) || el === lbl || el.children.length > 1) return false;
+        const r = el.getBoundingClientRect();
+        return Math.abs(r.top - lr.top) < 28 && r.left >= lr.right - 6 && r.left <= lr.right + 420;
+      });
+      for (const el of links) {
+        const txt = (el.innerText || el.textContent || '').trim();
+        if (/^\d{5,12}$/.test(txt)) return txt;
+      }
+    }
+
+    // 2. Check "Diễn giải" input ("... theo hóa đơn số 00005213")
+    const inputs = Array.from(detail.querySelectorAll('input, textarea')).filter(isVisible);
+    for (const inp of inputs) {
+      const val = String(inp.value || '');
+      const m = val.match(/hóa\s*đơn\s*(?:số\s*)?(\d{4,12})/i);
+      if (m && m[1]) return m[1].trim();
+    }
+
+    return null;
+  }
+
+  /**
+   * Read unified identity of the currently open voucher: prefers Số hóa đơn (invNo).
+   */
+  function getCurrentlyOpenIdentity() {
+    if (!findVoucherDetailContainer()) return null;
+    const invNo = getCurrentlyOpenInvNo() || '';
+    const refNo = getCurrentlyOpenRefNo() || '';
+    const key =
+      reader && typeof reader.getVoucherKey === 'function'
+        ? reader.getVoucherKey({ invNo: invNo, refNo: refNo })
+        : invNo
+          ? 'INV:' + invNo.toUpperCase()
+          : refNo
+            ? 'REF:' + refNo.toUpperCase()
+            : '';
+    const displayLabel = invNo ? `HĐ ${invNo}` : refNo;
+    return { invNo: invNo, refNo: refNo, key: key, displayLabel: displayLabel };
+  }
+
+  /**
+   * Check whether the currently open voucher detail matches targetVoucher ({ invNo, refNo } or string).
+   * Matches by Số hóa đơn (invNo) FIRST (immutable even if MISA renumbers Số chứng từ).
+   */
+  function isVoucherCurrentlyOpen(targetVoucher) {
     const detail = findVoucherDetailContainer();
     if (!detail) return false;
-    const target = norm(refNo);
-    if (!target) return false;
 
-    const detected = getCurrentlyOpenRefNo();
-    if (detected && norm(detected) === target) return true;
+    const openId = getCurrentlyOpenIdentity();
+    if (!openId) return false;
 
-    const headerEls = Array.from(detail.querySelectorAll('h1, h2, h3, .title, [class*="title"], span, div'));
-    for (const el of headerEls) {
-      if (!isVisible(el)) continue;
-      if (el.children.length > 3) continue;
-      const r = el.getBoundingClientRect();
-      if (r.top > 130) continue;
-      const t = norm(el.innerText || el.textContent);
-      if (t && t.length <= 80 && t.includes(target)) {
-        return true;
+    let targetInv = '';
+    let targetRef = '';
+    if (typeof targetVoucher === 'string') {
+      const s = targetVoucher.trim();
+      if (s.toUpperCase().startsWith('INV:')) targetInv = s.slice(4);
+      else if (s.toUpperCase().startsWith('REF:')) targetRef = s.slice(4);
+      else if (/^\d{4,12}$/.test(s)) targetInv = s;
+      else targetRef = s;
+    } else if (targetVoucher && typeof targetVoucher === 'object') {
+      targetInv = String(targetVoucher.invNo || '').trim();
+      targetRef = String(targetVoucher.refNo || '').trim();
+      if (!targetInv && !targetRef && targetVoucher.key) {
+        const ks = String(targetVoucher.key).trim();
+        if (ks.toUpperCase().startsWith('INV:')) targetInv = ks.slice(4);
+        else if (ks.toUpperCase().startsWith('REF:')) targetRef = ks.slice(4);
+      }
+    }
+
+    if (targetInv && openId.invNo) {
+      return norm(openId.invNo) === norm(targetInv);
+    }
+    if (targetRef && openId.refNo && norm(openId.refNo) === norm(targetRef)) {
+      return true;
+    }
+
+    if (targetRef) {
+      const targetNorm = norm(targetRef);
+      const headerEls = Array.from(detail.querySelectorAll('h1, h2, h3, .title, [class*="title"], span, div'));
+      for (const el of headerEls) {
+        if (!isVisible(el) || el.children.length > 3) continue;
+        const r = el.getBoundingClientRect();
+        if (r.top > 130) continue;
+        const t = norm(el.innerText || el.textContent);
+        if (t && t.length <= 80 && t.includes(targetNorm)) {
+          return true;
+        }
       }
     }
     return false;
@@ -839,13 +923,21 @@
   }
 
   /**
-   * Open a voucher from the SAVoucher list table by refNo (auto-switches page if needed).
+   * Open a voucher from the SAVoucher list table by Số hóa đơn (invNo) first (fallback refNo).
    * If this exact voucher is already open, reuses it directly.
    */
-  async function openVoucherByRefNo(refNo, log, pageHint) {
+  async function openVoucherByRefNo(targetVoucher, log, pageHint) {
+    const queryObj =
+      typeof targetVoucher === 'string'
+        ? { refNo: targetVoucher, invNo: /^\d{4,12}$/.test(targetVoucher.trim()) ? targetVoucher.trim() : '' }
+        : targetVoucher || {};
+    const label = queryObj.invNo
+      ? `HĐ ${queryObj.invNo}${queryObj.refNo ? ' (' + queryObj.refNo + ')' : ''}`
+      : queryObj.refNo || '(không rõ)';
+
     // Fast path: voucher is already open on screen!
-    if (isVoucherCurrentlyOpen(refNo)) {
-      log(`Chứng từ ${refNo} đang mở sẵn trên màn hình.`);
+    if (isVoucherCurrentlyOpen(queryObj)) {
+      log(`Phiếu ${label} đang mở sẵn trên màn hình.`);
       await waitNoLoading(5000);
       await sleep(200);
       return findVoucherDetailContainer();
@@ -856,27 +948,27 @@
     if (openDetail) {
       if (isEditModeActive(openDetail)) {
         throw new Error(
-          `Đang mở dở một chứng từ khác ở chế độ Sửa. Hãy Cất hoặc Hủy chứng từ đang mở trước khi chạy ${refNo}.`
+          `Đang mở dở một chứng từ khác ở chế độ Sửa. Hãy Cất hoặc Hủy chứng từ đang mở trước khi chạy ${label}.`
         );
       }
       const closed = await closeVoucherDetail(openDetail, log);
       if (!closed) {
-        throw new Error(`Không đóng được chứng từ đang mở để chuyển sang ${refNo}. Hãy đóng phiếu hiện tại rồi thử lại.`);
+        throw new Error(`Không đóng được chứng từ đang mở để chuyển sang ${label}. Hãy đóng phiếu hiện tại rồi thử lại.`);
       }
     }
 
     const pageTag = pageHint && pageHint > 1 ? ` (Trang ${pageHint})` : '';
-    log(`Đang tìm chứng từ ${refNo}${pageTag} trên bảng MISA...`);
-    const found = await reader.findAndScrollToVoucherRow(refNo, pageHint);
+    log(`Đang tìm ${label}${pageTag} trên bảng MISA...`);
+    const found = await reader.findAndScrollToVoucherRow(queryObj, pageHint);
     if (!found) {
-      throw new Error(`Không tìm thấy dòng chứng từ ${refNo}${pageTag} trên tất cả các trang MISA.`);
+      throw new Error(`Không tìm thấy dòng ${label}${pageTag} trên tất cả các trang MISA.`);
     }
 
     found.tr.classList.add('mvnp-hl-focus');
     await sleep(120);
 
     // Click the blue refNo link first (safe for both Paid & Unpaid rows; avoids clicking "Thu tiền")
-    log(`Đang mở chứng từ ${refNo}...`);
+    log(`Đang mở ${label}...`);
     fireClick(found.refLink);
 
     let detail = await waitFor(findVoucherDetailContainer, 4500, 150);
@@ -904,7 +996,7 @@
 
     if (!detail) {
       throw new Error(
-        `Đã click ${refNo} nhưng không nhận diện được màn hình Chứng từ bán hàng. Hãy mở 1 phiếu rồi bấm "Copy DOM Form" gửi lại để tinh chỉnh.`
+        `Đã click ${label} nhưng không nhận diện được màn hình Chứng từ bán hàng. Hãy mở 1 phiếu rồi bấm "DOM" gửi lại để tinh chỉnh.`
       );
     }
 
@@ -1546,13 +1638,16 @@
       options || {}
     );
 
-    const refNo = changeItem.voucher.refNo;
-    const pageHint = changeItem.voucher.pageNumber || 1;
+    const voucher = changeItem.voucher || {};
+    const voucherKey = reader.getVoucherKey(voucher);
+    const displayLabel = reader.getVoucherDisplayLabel(voucher);
+    const refNo = displayLabel;
+    const pageHint = voucher.pageNumber || 1;
     const debtAcc = opts.debtAccount || '1388';
     checkAbort();
 
-    // 1. Open voucher (reuses if already open, or auto-switches page if on page 2+)
-    const detail = await openVoucherByRefNo(refNo, log, pageHint);
+    // 1. Open voucher (reuses if already open, finds row by Số hóa đơn first)
+    const detail = await openVoucherByRefNo(voucher, log, pageHint);
     checkAbort();
 
     // Fast-path when resuming a voucher that is ALREADY in View mode with the target values (and no dialog open)
@@ -1560,20 +1655,20 @@
       const hasBoGhi = Boolean(findButtonByText(detail, ['bỏ ghi'], false));
       const hasGhiSo = Boolean(findButtonByText(detail, ['ghi sổ'], false));
       if (hasBoGhi) {
-        log(`✅ Phiếu ${refNo} đã có đúng trạng thái mục tiêu và đang Đã ghi sổ sẵn!`);
+        log(`✅ Phiếu ${displayLabel} đã có đúng trạng thái mục tiêu và đang Đã ghi sổ sẵn!`);
         if (opts.autoSave && opts.closeAfterSave) {
           await closeVoucherDetail(detail, log);
         }
-        return { saved: true, refNo: refNo };
+        return { saved: true, key: voucherKey, refNo: voucher.refNo, invNo: voucher.invNo, displayLabel };
       }
       if (hasGhiSo) {
         if (opts.autoSave || opts.fromResume) {
-          log(`Phiếu ${refNo} đã đúng dữ liệu mục tiêu & đã Cất — thực thi nốt bước "Ghi sổ"...`);
-          await postOpenVoucherIfNeeded(detail, refNo, log, true);
+          log(`Phiếu ${displayLabel} đã đúng dữ liệu mục tiêu & đã Cất — thực thi nốt bước "Ghi sổ"...`);
+          await postOpenVoucherIfNeeded(detail, displayLabel, log, true);
           if (opts.autoSave && opts.closeAfterSave && findVoucherDetailContainer()) {
             await closeVoucherDetail(detail, log);
           }
-          return { saved: true, refNo: refNo };
+          return { saved: true, key: voucherKey, refNo: voucher.refNo, invNo: voucher.invNo, displayLabel };
         }
       }
     }
@@ -1584,7 +1679,10 @@
       editInfo = await ensureEditMode(detail, log);
     } catch (err) {
       if (err && err.code === 'VOUCHER_LOCKED') {
-        err.refNo = refNo;
+        err.voucherKey = voucherKey;
+        err.invNo = voucher.invNo || '';
+        err.refNo = voucher.refNo || '';
+        err.displayLabel = displayLabel;
         // Cleanly close the locked voucher back to the list view so we can immediately re-solve!
         try {
           if (findVoucherDetailContainer()) {
@@ -1661,7 +1759,7 @@
       log(
         `✅ Đã điền xong phiếu ${refNo} (chế độ An toàn - CHƯA bấm Cất). Bạn kiểm tra lại rồi bấm Cất (và Ghi sổ lại nếu cần) trên MISA nhé!`
       );
-      return { saved: false, refNo: refNo };
+      return { saved: false, key: voucherKey, refNo: voucher.refNo, invNo: voucher.invNo, displayLabel };
     }
 
     // Auto-save mode: prefer standalone "Cất" first so we can verify & click "Ghi sổ" if not auto-posted
@@ -1721,8 +1819,8 @@
     }
 
     await sleep(300);
-    log(`✅ Hoàn tất phiếu ${refNo} (Cất & Ghi sổ)!`);
-    return { saved: true, refNo: refNo };
+    log(`✅ Hoàn tất ${displayLabel} (Cất & Ghi sổ)!`);
+    return { saved: true, key: voucherKey, refNo: voucher.refNo, invNo: voucher.invNo, displayLabel };
   }
 
   /**
@@ -1739,13 +1837,13 @@
     const log = (callbacks && callbacks.onLog) || (() => {});
     const onItemDone = (callbacks && callbacks.onItemDone) || (() => {});
 
-    // Sort batch by pageNumber ascending to minimize MISA page switching
-    const openRef = getCurrentlyOpenRefNo();
-    const openRefNorm = openRef ? norm(openRef) : '';
+    // Sort batch by pageNumber ascending to minimize MISA page switching; prioritize currently open invoice
+    const openId = getCurrentlyOpenIdentity();
+    const openKey = openId ? openId.key : '';
     const orderedItems = changeItems.slice().sort((a, b) => {
-      if (openRefNorm) {
-        const aIsOpen = a.voucher && norm(a.voucher.refNo) === openRefNorm;
-        const bIsOpen = b.voucher && norm(b.voucher.refNo) === openRefNorm;
+      if (openKey) {
+        const aIsOpen = a.voucher && reader.getVoucherKey(a.voucher) === openKey;
+        const bIsOpen = b.voucher && reader.getVoucherKey(b.voucher) === openKey;
         if (aIsOpen && !bIsOpen) return -1;
         if (!aIsOpen && bIsOpen) return 1;
       }
@@ -1755,19 +1853,21 @@
       return (a.originalIndex || 0) - (b.originalIndex || 0);
     });
 
-    const completedRefs = [];
+    const completedKeys = [];
     try {
       for (let i = 0; i < orderedItems.length; i++) {
         checkAbort();
         const item = orderedItems[i];
+        const key = reader.getVoucherKey(item.voucher);
+        const label = reader.getVoucherDisplayLabel(item.voucher);
         const pInfo = item.voucher && item.voucher.pageNumber > 1 ? ` [Trang ${item.voucher.pageNumber}]` : '';
-        log(`\n--- [${i + 1}/${orderedItems.length}] Xử lý ${item.voucher.refNo}${pInfo} (${item.shortLabel}) ---`);
+        log(`\n--- [${i + 1}/${orderedItems.length}] Xử lý ${label}${pInfo} (${item.shortLabel}) ---`);
         const res = await editSingleVoucher(item, options, log);
         if (res.saved) {
-          completedRefs.push(item.voucher.refNo);
-          onItemDone(item.voucher.refNo, 'saved');
+          completedKeys.push(key);
+          onItemDone(key, 'saved');
         } else {
-          onItemDone(item.voucher.refNo, 'filled');
+          onItemDone(key, 'filled');
           // In safe (non-autoSave) mode, stop after filling 1 voucher so user can verify & click Cất
           if (orderedItems.length > 1) {
             log('⏸ Đang ở chế độ An toàn (không tự Cất), dừng sau phiếu này để bạn kiểm tra.');
@@ -1775,27 +1875,35 @@
           break;
         }
       }
-      return { ok: true, completedRefs: completedRefs };
+      return { ok: true, completedRefs: completedKeys, completedKeys: completedKeys };
     } catch (err) {
       if (err && err.message === 'USER_ABORTED') {
         log('🛑 Đã dừng khẩn cấp theo yêu cầu người dùng.');
-        return { ok: false, aborted: true, completedRefs: completedRefs };
+        return { ok: false, aborted: true, completedRefs: completedKeys, completedKeys: completedKeys };
       }
       if (err && err.code === 'VOUCHER_LOCKED') {
-        const lockedRef = err.refNo || getCurrentlyOpenRefNo() || '';
-        log(`🔒 Phiếu ${lockedRef} KHÔNG THỂ SỬA (${err.lockReason}) → sẽ tự loại bỏ & tìm phương án khác!`);
+        const curOpen = getCurrentlyOpenIdentity();
+        const lockedKey = err.voucherKey || (curOpen && curOpen.key) || '';
+        const lockedInv = err.invNo || (curOpen && curOpen.invNo) || '';
+        const lockedRef = err.refNo || (curOpen && curOpen.refNo) || '';
+        const lockedLabel = err.displayLabel || (lockedInv ? `HĐ ${lockedInv}` : lockedRef);
+        log(`🔒 ${lockedLabel} KHÔNG THỂ SỬA (${err.lockReason}) → sẽ tự loại bỏ & tìm phương án khác!`);
         return {
           ok: false,
           lockedVoucher: {
+            key: lockedKey,
+            invNo: lockedInv,
             refNo: lockedRef,
+            displayLabel: lockedLabel,
             reason: err.lockReason || 'Không thể bỏ ghi (chứng từ liên quan)'
           },
           error: err.message,
-          completedRefs: completedRefs
+          completedRefs: completedKeys,
+          completedKeys: completedKeys
         };
       }
       log(`❌ LỖI: ${err.message || err}`);
-      return { ok: false, error: err.message || String(err), completedRefs: completedRefs };
+      return { ok: false, error: err.message || String(err), completedRefs: completedKeys, completedKeys: completedKeys };
     } finally {
       running = false;
     }
@@ -1937,6 +2045,8 @@
     abort: abort,
     isRunning: isRunning,
     getCurrentlyOpenRefNo: getCurrentlyOpenRefNo,
+    getCurrentlyOpenInvNo: getCurrentlyOpenInvNo,
+    getCurrentlyOpenIdentity: getCurrentlyOpenIdentity,
     getOpenVoucherPhase: getOpenVoucherPhase,
     findVoucherDetailContainer: findVoucherDetailContainer,
     captureFormStructure: captureFormStructure

@@ -8,10 +8,46 @@
   const solver = root.MisaVnpSolver;
 
   let lastApiCapture = null;
-  let activeHighlightMap = new Map(); // refNo -> 'keep' | 'unpaid-to-paid' | 'paid-to-unpaid'
+  let activeHighlightMap = new Map(); // voucherKey ("INV:00004462" | "REF:PT...") -> highlight kind
   let highlightObserver = null;
   let observedTableEl = null;
   let highlightTimer = null;
+
+  function cleanInvNo(raw) {
+    const s = String(raw || '').normalize('NFC').trim();
+    if (!s || s === '-' || s === '—') return '';
+    return s;
+  }
+
+  /**
+   * Canonical immutable voucher identity:
+   * Prefers Số hóa đơn ("INV:00004462") because MISA renumbers Số chứng từ when switching
+   * between Chưa thu tiền and Thu tiền ngay; falls back to Số chứng từ ("REF:PT...") if un-invoiced.
+   */
+  function getVoucherKey(v) {
+    if (!v) return '';
+    if (typeof v === 'string') {
+      const s = v.normalize('NFC').trim().toUpperCase();
+      if (!s) return '';
+      if (s.startsWith('INV:') || s.startsWith('REF:')) return s;
+      if (/^\d{4,12}$/.test(s)) return 'INV:' + s;
+      return 'REF:' + s;
+    }
+    const inv = cleanInvNo(v.invNo);
+    if (inv) return 'INV:' + inv.toUpperCase();
+    if (v.key && (String(v.key).startsWith('INV:') || String(v.key).startsWith('REF:'))) {
+      return String(v.key).toUpperCase();
+    }
+    const ref = String(v.refNo || '').normalize('NFC').trim();
+    return ref ? 'REF:' + ref.toUpperCase() : '';
+  }
+
+  function getVoucherDisplayLabel(v) {
+    if (!v) return '';
+    const inv = cleanInvNo(v.invNo);
+    if (inv) return `HĐ ${inv}`;
+    return String(v.refNo || v.key || '').trim();
+  }
 
   function normalizeDateStr(raw) {
     const s = String(raw || '').trim();
@@ -628,11 +664,13 @@
           ? (cells[cols.invStatus].innerText || cells[cols.invStatus].textContent || '').trim()
           : '';
 
-      const key = refText;
-      if (!rowMap.has(key)) {
+      const cleanInv = cleanInvNo(invNo);
+      const key = getVoucherKey({ invNo: cleanInv, refNo: refText });
+      if (key && !rowMap.has(key)) {
         rowMap.set(key, {
+          key: key,
           refNo: refText,
-          invNo: invNo,
+          invNo: cleanInv,
           date: date,
           customer: customer,
           amount: amount,
@@ -709,9 +747,11 @@
 
       if (!Number.isFinite(amount) || amount <= 0 || statusType === 'unknown') continue;
 
+      const invNoClean = cleanInvNo(getField(item, ['inv_no', 'invno', 'inv_number', 'invoiceno', 'invoice_no']));
       parsed.push({
+        key: getVoucherKey({ invNo: invNoClean, refNo: refNo }),
         refNo: refNo,
-        invNo: String(getField(item, ['inv_no', 'invno']) || '').trim(),
+        invNo: invNoClean,
         date: String(getField(item, ['posted_date', 'refdate', 'posteddate']) || '').slice(0, 10),
         customer: String(getField(item, ['account_object_name', 'accountobjectname']) || '').trim(),
         amount: amount,
@@ -865,8 +905,9 @@
 
       let newlyAddedOnPage = 0;
       for (const v of pageVouchers) {
-        if (!allRowMap.has(v.refNo)) {
-          allRowMap.set(v.refNo, v);
+        const k = getVoucherKey(v);
+        if (k && !allRowMap.has(k)) {
+          allRowMap.set(k, v);
           newlyAddedOnPage++;
         }
       }
@@ -938,26 +979,60 @@
   }
 
   /**
-   * Search for refNo on the currently visible page only (auto-scrolls virtual table).
+   * Search for a voucher on the currently visible page only (auto-scrolls virtual table).
+   * Matches by Số hóa đơn (invNo) FIRST (immutable even when MISA renumbers Số chứng từ),
+   * falling back to Số chứng từ (refNo) if invNo is absent.
+   * Always returns the clickable blue Số chứng từ link to open the voucher safely.
    */
-  async function findRowOnCurrentPage(refNo) {
+  async function findRowOnCurrentPage(targetQuery) {
     const tableInfo = findVoucherTable();
     if (!tableInfo) return null;
 
-    const targetRef = normText(refNo);
+    let targetInv = '';
+    let targetRef = '';
+    if (typeof targetQuery === 'string') {
+      const s = targetQuery.trim();
+      if (s.toUpperCase().startsWith('INV:')) targetInv = normText(s.slice(4));
+      else if (s.toUpperCase().startsWith('REF:')) targetRef = normText(s.slice(4));
+      else if (/^\d{4,12}$/.test(s)) targetInv = normText(s);
+      else targetRef = normText(s);
+    } else if (targetQuery && typeof targetQuery === 'object') {
+      targetInv = normText(cleanInvNo(targetQuery.invNo));
+      targetRef = normText(targetQuery.refNo);
+      if (!targetInv && !targetRef && targetQuery.key) {
+        const ks = String(targetQuery.key).trim();
+        if (ks.toUpperCase().startsWith('INV:')) targetInv = normText(ks.slice(4));
+        else if (ks.toUpperCase().startsWith('REF:')) targetRef = normText(ks.slice(4));
+      }
+    }
 
     const searchVisible = () => {
       const rows = Array.from(tableInfo.table.querySelectorAll('tbody tr'));
       for (const tr of rows) {
         if (!isVisible(tr)) continue;
         const cells = Array.from(tr.querySelectorAll('td'));
-        const cell = cells[tableInfo.cols.refNo];
-        if (!cell) continue;
-        const txt = normText(cell.innerText || cell.textContent);
-        if (txt === targetRef) {
+        const refCell = cells[tableInfo.cols.refNo];
+        if (!refCell) continue;
+
+        let matched = false;
+        if (targetInv && tableInfo.cols.invNo !== -1 && cells[tableInfo.cols.invNo]) {
+          const invTxt = normText(cleanInvNo(cells[tableInfo.cols.invNo].innerText || cells[tableInfo.cols.invNo].textContent));
+          if (invTxt && invTxt === targetInv) matched = true;
+        }
+        if (!matched && !targetInv && targetRef) {
+          const refTxt = normText(refCell.innerText || refCell.textContent);
+          if (refTxt && refTxt === targetRef) matched = true;
+        }
+        // Secondary fallback: if invNo column is hidden on MISA, match by refNo
+        if (!matched && targetInv && tableInfo.cols.invNo === -1 && targetRef) {
+          const refTxt = normText(refCell.innerText || refCell.textContent);
+          if (refTxt && refTxt === targetRef) matched = true;
+        }
+
+        if (matched) {
           const refLink =
-            cell.querySelector('a, button, [role="button"], .link, span') || cell;
-          return { tr, cell, refLink, cols: tableInfo.cols, table: tableInfo.table };
+            refCell.querySelector('a, button, [role="button"], .link, span') || refCell;
+          return { tr, cell: refCell, refLink, cols: tableInfo.cols, table: tableInfo.table };
         }
       }
       return null;
@@ -1063,10 +1138,18 @@
       );
       if (activeHighlightMap.size === 0) continue;
       const cells = Array.from(tr.querySelectorAll('td'));
-      const cell = cells[tableInfo.cols.refNo];
-      if (!cell) continue;
-      const key = normText(cell.innerText || cell.textContent);
-      const kind = activeHighlightMap.get(key);
+      const refCell = cells[tableInfo.cols.refNo];
+      if (!refCell) continue;
+      const invCell = tableInfo.cols.invNo !== -1 ? cells[tableInfo.cols.invNo] : null;
+      const invVal = invCell ? cleanInvNo(invCell.innerText || invCell.textContent) : '';
+      const refVal = (refCell.innerText || refCell.textContent || '').trim();
+
+      const invKey = invVal ? 'INV:' + invVal.toUpperCase() : '';
+      const refKey = refVal ? 'REF:' + refVal.toUpperCase() : '';
+      const kind =
+        (invKey && activeHighlightMap.get(invKey)) ||
+        (refKey && activeHighlightMap.get(refKey)) ||
+        null;
       if (kind === 'keep') tr.classList.add('mvnp-hl-keep');
       else if (kind === 'unpaid-to-paid') tr.classList.add('mvnp-hl-unpaid-to-paid');
       else if (kind === 'paid-to-unpaid') tr.classList.add('mvnp-hl-paid-to-unpaid');
@@ -1112,45 +1195,45 @@
     paintHighlightsNow();
   }
 
-  function setHighlightsFromSolution(solution, doneRefSet, lockedRefSet) {
+  function setHighlightsFromSolution(solution, doneKeySet, lockedKeySet) {
     activeHighlightMap = new Map();
     const doneNormSet = new Set();
-    if (doneRefSet) {
-      for (const r of doneRefSet) {
-        doneNormSet.add(normText(r));
+    if (doneKeySet) {
+      for (const r of doneKeySet) {
+        const k = getVoucherKey(r);
+        if (k) doneNormSet.add(k);
       }
     }
     const lockedNormSet = new Set();
-    if (lockedRefSet) {
-      for (const r of lockedRefSet) {
-        lockedNormSet.add(normText(r));
+    if (lockedKeySet) {
+      for (const r of lockedKeySet) {
+        const k = getVoucherKey(r);
+        if (k) lockedNormSet.add(k);
       }
     }
 
     if (solution) {
       for (const v of solution.keptUnpaid || []) {
-        const ref = typeof v === 'string' ? v : v && v.refNo;
-        if (ref) {
-          const k = normText(ref);
+        const k = getVoucherKey(v);
+        if (k) {
           activeHighlightMap.set(k, lockedNormSet.has(k) ? 'locked' : 'keep');
         }
       }
       for (const ch of solution.changes || []) {
-        const ref = ch && ch.voucher && ch.voucher.refNo;
-        if (!ref) continue;
-        const key = normText(ref);
-        if (lockedNormSet.has(key)) {
-          activeHighlightMap.set(key, 'locked');
-        } else if (doneNormSet.has(key)) {
+        const k = getVoucherKey(ch && ch.voucher);
+        if (!k) continue;
+        if (lockedNormSet.has(k)) {
+          activeHighlightMap.set(k, 'locked');
+        } else if (doneNormSet.has(k)) {
           // Completed items: PAID_TO_UNPAID is now Unpaid (yellow keep); UNPAID_TO_PAID is now Paid (clear highlight)
           if (ch.direction === 'PAID_TO_UNPAID') {
-            activeHighlightMap.set(key, 'keep');
+            activeHighlightMap.set(k, 'keep');
           } else {
-            activeHighlightMap.delete(key);
+            activeHighlightMap.delete(k);
           }
         } else {
           activeHighlightMap.set(
-            key,
+            k,
             ch.direction === 'UNPAID_TO_PAID' ? 'unpaid-to-paid' : 'paid-to-unpaid'
           );
         }
@@ -1182,6 +1265,8 @@
   }
 
   root.MisaVnpReader = {
+    getVoucherKey: getVoucherKey,
+    getVoucherDisplayLabel: getVoucherDisplayLabel,
     findVoucherTable: findVoucherTable,
     readExpectedTotalCount: readExpectedTotalCount,
     getPaginationControls: getPaginationControls,

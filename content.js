@@ -22,17 +22,23 @@
       chrome.runtime &&
       typeof chrome.runtime.getManifest === 'function' &&
       chrome.runtime.getManifest().version) ||
-    '1.8.0';
+    '1.9.0';
+
+  const vKey = (v) => (reader && typeof reader.getVoucherKey === 'function' ? reader.getVoucherKey(v) : '');
+  const vLabel = (v) =>
+    reader && typeof reader.getVoucherDisplayLabel === 'function'
+      ? reader.getVoucherDisplayLabel(v)
+      : (v && (v.invNo ? `HĐ ${v.invNo}` : v.refNo)) || '';
 
   const state = {
     vouchers: [],
     readMeta: null,
     result: null,
     solutionIndex: 0,
-    selectedRefs: new Set(),
-    doneStatus: new Map(), // refNo -> 'filled' | 'saved'
-    lockedRefs: new Map(), // refNoUpper -> { refNo, reason } (immutable vouchers like linked <Thu tiền>)
-    savedTargets: new Map(), // refNo (upper) -> minimal change item restored from sessionStorage
+    selectedRefs: new Set(), // stores canonical voucherKey ("INV:00004462" | "REF:PT...")
+    doneStatus: new Map(), // voucherKey -> 'filled' | 'saved'
+    lockedRefs: new Map(), // voucherKey -> { key, invNo, refNo, label, reason }
+    savedTargets: new Map(), // voucherKey -> minimal change item restored from sessionStorage
     datePlans: {}, // dateKey (e.g. "05/08/2026") -> saved reconciliation plan
     datePlansLoaded: false,
     activeDateKey: null,
@@ -43,15 +49,16 @@
     logs: []
   };
 
-  // Restore last active targets from sessionStorage (so Resume still knows direction even after F5)
+  // Restore last active targets from sessionStorage (keyed by Số hóa đơn first)
   try {
     const raw = sessionStorage.getItem(ACTIVE_TARGETS_KEY);
     if (raw) {
       const arr = JSON.parse(raw);
       if (Array.isArray(arr)) {
         for (const item of arr) {
-          if (item && item.voucher && item.voucher.refNo) {
-            state.savedTargets.set(String(item.voucher.refNo).toUpperCase(), item);
+          if (item && item.voucher) {
+            const k = vKey(item.voucher);
+            if (k) state.savedTargets.set(k, item);
           }
         }
       }
@@ -63,6 +70,7 @@
       if (!sol || !Array.isArray(sol.changes)) return;
       const minimal = sol.changes.map((c) => ({
         voucher: {
+          key: vKey(c.voucher),
           refNo: c.voucher.refNo,
           invNo: c.voucher.invNo || '',
           pageNumber: c.voucher.pageNumber || 1
@@ -74,7 +82,8 @@
       }));
       state.savedTargets.clear();
       for (const m of minimal) {
-        state.savedTargets.set(String(m.voucher.refNo).toUpperCase(), m);
+        const k = vKey(m.voucher);
+        if (k) state.savedTargets.set(k, m);
       }
       sessionStorage.setItem(ACTIVE_TARGETS_KEY, JSON.stringify(minimal));
     } catch (_) {}
@@ -355,11 +364,11 @@
     const sol = getActiveSolution();
     if (!sol) return;
 
-    const doneRefs = [];
+    const doneKeys = [];
     for (const ch of sol.changes || []) {
-      const ref = ch.voucher && ch.voucher.refNo;
-      if (ref && state.doneStatus.get(ref) === 'saved') {
-        doneRefs.push(ref);
+      const k = vKey(ch.voucher);
+      if (k && state.doneStatus.get(k) === 'saved') {
+        doneKeys.push(k);
       }
     }
 
@@ -376,11 +385,10 @@
       finalSum: sol.finalSum || 0,
       diff: sol.diff || 0,
       foundExact: Boolean(state.result.foundExact),
-      keptUnpaidRefs: (sol.keptUnpaid || [])
-        .map((v) => (typeof v === 'string' ? v : v && v.refNo))
-        .filter(Boolean),
+      keptUnpaidRefs: (sol.keptUnpaid || []).map((v) => vKey(v)).filter(Boolean),
       changes: (sol.changes || []).map((ch) => ({
-        refNo: ch.voucher.refNo,
+        key: vKey(ch.voucher),
+        refNo: ch.voucher.refNo || '',
         invNo: ch.voucher.invNo || '',
         amount: ch.amount,
         pageNumber: ch.voucher.pageNumber || 1,
@@ -390,7 +398,7 @@
           ch.shortLabel ||
           (ch.direction === 'UNPAID_TO_PAID' ? 'Chưa TT → Đã TT' : 'Đã TT → Chưa TT (TK 1388)')
       })),
-      doneRefs: doneRefs,
+      doneRefs: doneKeys,
       lockedRefs: Array.from(state.lockedRefs.values())
     };
 
@@ -409,49 +417,75 @@
       <div class="mvnp-locked-bar">
         <span style="font-weight:700;">🔒 Đã loại (không sửa):</span>
         ${items
-          .map(
-            (it) => `
+          .map((it) => {
+            const k = it.key || vKey(it);
+            const lbl = it.label || vLabel(it);
+            return `
               <span class="mvnp-locked-chip" title="${esc(it.reason || 'Không thể sửa')}">
-                ${esc(it.refNo)}
-                <button type="button" class="mvnp-unlock-btn" data-ref="${esc(it.refNo)}" title="Bỏ khóa phiếu ${esc(it.refNo)}">✕</button>
+                ${esc(lbl)}
+                <button type="button" class="mvnp-unlock-btn" data-key="${esc(k)}" title="Bỏ khóa ${esc(lbl)}">✕</button>
               </span>
-            `
-          )
+            `;
+          })
           .join('')}
       </div>
     `;
 
     elLockedBox.querySelectorAll('.mvnp-unlock-btn').forEach((btn) => {
       btn.addEventListener('click', async () => {
-        const ref = btn.getAttribute('data-ref');
-        if (!ref) return;
-        state.lockedRefs.delete(String(ref).trim().toUpperCase());
+        const k = btn.getAttribute('data-key');
+        if (!k) return;
+        const prev = state.lockedRefs.get(k);
+        state.lockedRefs.delete(k);
         if (state.activeDateKey && state.datePlans[state.activeDateKey]) {
           saveCurrentPlanForDate(state.activeDateKey);
         }
         renderLockedBar();
-        addLog(`🔓 Đã bỏ khóa phiếu ${ref}. Đang tìm lại phương án...`);
+        addLog(`🔓 Đã bỏ khóa ${(prev && prev.label) || k}. Đang tìm lại phương án...`);
         await resolveAlternativeFromCurrentState(null);
       });
     });
   }
 
+  function normalizeLockedEntry(target, reason) {
+    if (typeof target === 'string') {
+      const k = vKey(target);
+      const isInv = k.startsWith('INV:');
+      const invNo = isInv ? k.slice(4) : '';
+      const refNo = !isInv && k.startsWith('REF:') ? k.slice(4) : '';
+      return {
+        key: k,
+        invNo: invNo,
+        refNo: refNo,
+        label: invNo ? `HĐ ${invNo}` : refNo || target,
+        reason: reason || 'Không thể bỏ ghi (chứng từ liên quan)'
+      };
+    }
+    const k = vKey(target);
+    const invNo = (target && target.invNo) || '';
+    const refNo = (target && target.refNo) || '';
+    const label = (target && target.displayLabel) || (invNo ? `HĐ ${invNo}` : refNo || k);
+    return {
+      key: k,
+      invNo: invNo,
+      refNo: refNo,
+      label: label,
+      reason: reason || (target && target.reason) || 'Không thể bỏ ghi (chứng từ liên quan)'
+    };
+  }
+
   /**
-   * Exclude an un-editable/locked voucher (e.g. "đã có phát sinh <Thu tiền>")
+   * Exclude an un-editable/locked voucher (keyed by Số hóa đơn first)
    * and immediately find an alternative reconciliation plan without touching it!
    */
-  async function lockVoucherAndFindAlternative(refNo, reason) {
-    const cleanRef = String(refNo || '').trim();
-    if (!cleanRef) return;
-    const key = cleanRef.toUpperCase();
-    state.lockedRefs.set(key, {
-      refNo: cleanRef,
-      reason: reason || 'Không thể bỏ ghi (chứng từ liên quan)'
-    });
-    state.selectedRefs.delete(cleanRef);
+  async function lockVoucherAndFindAlternative(targetVoucher, reason) {
+    const entry = normalizeLockedEntry(targetVoucher, reason);
+    if (!entry.key) return;
+    state.lockedRefs.set(entry.key, entry);
+    state.selectedRefs.delete(entry.key);
     renderLockedBar();
 
-    const notice = { refNo: cleanRef, reason: reason || 'Không thể bỏ ghi (chứng từ liên quan)' };
+    const notice = { key: entry.key, label: entry.label, reason: entry.reason };
     await resolveAlternativeFromCurrentState(notice);
   }
 
@@ -462,7 +496,6 @@
     );
 
     if (onListPage) {
-      // Best path: we're on the list page, run a live fresh scan excluding all lockedRefs
       await handleSolve(true, { lockedNotice: lockedNotice });
       return;
     }
@@ -471,15 +504,12 @@
     const rawTarget = elTarget.value.trim();
     const target = solver.parseMoneyVND(rawTarget);
     if (Array.isArray(state.vouchers) && state.vouchers.length > 0 && Number.isFinite(target) && target >= 0) {
-      // Reflect any already-completed vouchers into the cached list
       const adjustedVouchers = state.vouchers.map((v) => {
         const copy = Object.assign({}, v);
-        if (state.doneStatus.get(v.refNo) === 'saved') {
-          // Determine flipped status if it was in previous plan
+        const k = vKey(v);
+        if (state.doneStatus.get(k) === 'saved') {
           const prevPlan = state.activeDateKey && state.datePlans[state.activeDateKey];
-          const plannedItem =
-            prevPlan &&
-            (prevPlan.changes || []).find((c) => String(c.refNo).toUpperCase() === String(v.refNo).toUpperCase());
+          const plannedItem = prevPlan && (prevPlan.changes || []).find((c) => vKey(c) === k);
           if (plannedItem) {
             copy.isUnpaid = plannedItem.direction === 'PAID_TO_UNPAID';
             copy.statusType = copy.isUnpaid ? 'unpaid' : 'paid';
@@ -509,21 +539,20 @@
           const sol = getActiveSolution();
           setStatus(
             'warn',
-            `🔒 Phiếu <strong>${esc(lockedNotice.refNo)}</strong> không thể sửa (${esc(lockedNotice.reason)}). Đã tự loại và tìm ra phương án thay thế mới (${sol ? sol.changeCount : 0} phiếu, lệch ${sol ? esc(solver.formatMoneyVND(sol.diff)) : '0'})!`
+            `🔒 <strong>${esc(lockedNotice.label)}</strong> không thể sửa (${esc(lockedNotice.reason)}). Đã tự loại và tìm ra phương án thay thế mới (${sol ? sol.changeCount : 0} phiếu, lệch ${sol ? esc(solver.formatMoneyVND(sol.diff)) : '0'})!`
           );
         }
         return;
       }
     }
 
-    // If no cached vouchers either, persist lock and ask user to click Tìm ngay on list view
     if (state.activeDateKey && state.datePlans[state.activeDateKey]) {
       saveCurrentPlanForDate(state.activeDateKey);
     }
     if (lockedNotice) {
       setStatus(
         'warn',
-        `🔒 Đã loại phiếu <strong>${esc(lockedNotice.refNo)}</strong> (${esc(lockedNotice.reason)}). Hãy đóng phiếu về danh sách rồi bấm <strong>Tìm ngay</strong> để tìm phương án thay thế không đụng tới ${esc(lockedNotice.refNo)}!`
+        `🔒 Đã loại <strong>${esc(lockedNotice.label)}</strong> (${esc(lockedNotice.reason)}). Hãy đóng phiếu về danh sách rồi bấm <strong>Tìm ngay</strong> để tìm phương án thay thế không đụng tới ${esc(lockedNotice.label)}!`
       );
     }
   }
@@ -551,28 +580,32 @@
 
   /**
    * Restore a saved date plan into panel state and re-verify against live MISA rows
-   * (works for both a full multi-page scan and a fast visible-page peek).
+   * by Số hóa đơn (invNo) FIRST — immune to MISA renumbering Số chứng từ!
    */
   function applySavedPlan(plan, liveVouchers, isFullScan, readMeta) {
     if (!plan) return { doneCount: 0, pendingCount: 0, totalCount: 0 };
 
+    const liveByKey = new Map();
     const liveByRef = new Map();
     for (const v of liveVouchers || []) {
+      const k = vKey(v);
+      if (k) liveByKey.set(k, v);
       if (v && v.refNo) liveByRef.set(String(v.refNo).trim().toUpperCase(), v);
     }
 
-    const savedDoneSet = new Set((plan.doneRefs || []).map((r) => String(r).trim().toUpperCase()));
+    const savedDoneSet = new Set();
+    for (const r of plan.doneRefs || []) {
+      const k = vKey(r);
+      if (k) savedDoneSet.add(k);
+      savedDoneSet.add(String(r || '').trim().toUpperCase());
+    }
+
     state.doneStatus.clear();
     state.selectedRefs.clear();
     state.lockedRefs.clear();
     for (const lk of plan.lockedRefs || []) {
-      const refStr = typeof lk === 'string' ? lk : lk && lk.refNo;
-      if (refStr) {
-        state.lockedRefs.set(String(refStr).trim().toUpperCase(), {
-          refNo: refStr,
-          reason: (lk && lk.reason) || 'Không thể sửa'
-        });
-      }
+      const entry = normalizeLockedEntry(lk, lk && lk.reason);
+      if (entry.key) state.lockedRefs.set(entry.key, entry);
     }
 
     const changes = [];
@@ -583,13 +616,16 @@
 
     for (let i = 0; i < (plan.changes || []).length; i++) {
       const item = plan.changes[i];
-      const key = String(item.refNo || '').trim().toUpperCase();
-      const live = liveByRef.get(key);
+      const itemKey = vKey(item);
+      const itemRefUpper = String(item.refNo || '').trim().toUpperCase();
+      // Match live row by Số hóa đơn (itemKey) FIRST, fallback to refNo only if older plan had no invNo
+      const live = liveByKey.get(itemKey) || (!item.invNo && itemRefUpper ? liveByRef.get(itemRefUpper) : null);
 
       const voucherObj = live
-        ? Object.assign({}, live)
+        ? Object.assign({}, live, { key: vKey(live) })
         : {
-            refNo: item.refNo,
+            key: itemKey,
+            refNo: item.refNo || '',
             invNo: item.invNo || '',
             amount: item.amount,
             pageNumber: item.pageNumber || 1,
@@ -598,21 +634,27 @@
             statusText: item.direction === 'UNPAID_TO_PAID' ? 'Chưa thanh toán' : 'Đã thanh toán'
           };
 
+      const finalKey = vKey(voucherObj);
+      if (live) {
+        item.key = finalKey;
+        item.invNo = voucherObj.invNo || item.invNo || '';
+        item.refNo = voucherObj.refNo || item.refNo || '';
+      }
       let isDone = false;
       if (live) {
         isDone = isVoucherMatchingPlanDone(live, item.direction);
       } else if (isFullScan) {
         missingCount++;
-        isDone = savedDoneSet.has(key);
+        isDone = savedDoneSet.has(finalKey) || savedDoneSet.has(itemRefUpper);
       } else {
-        isDone = savedDoneSet.has(key);
+        isDone = savedDoneSet.has(finalKey) || savedDoneSet.has(itemRefUpper);
       }
 
       if (isDone) {
         doneCount++;
-        state.doneStatus.set(voucherObj.refNo, 'saved');
+        state.doneStatus.set(finalKey, 'saved');
       } else {
-        state.selectedRefs.add(voucherObj.refNo);
+        state.selectedRefs.add(finalKey);
         if (item.direction === 'PAID_TO_UNPAID') {
           pendingPaidToUnpaid = true;
           pendingDelta += Number(item.amount) || 0;
@@ -640,19 +682,22 @@
     let initialNeed = plan.initialNeed || 0;
     let finalSum = plan.finalSum || 0;
     let diff = plan.diff || 0;
-    let keptUnpaid = (plan.keptUnpaidRefs || []).map((r) => ({ refNo: r }));
+    let keptUnpaid = (plan.keptUnpaidRefs || []).map((r) => {
+      const k = vKey(r);
+      return k.startsWith('INV:') ? { key: k, invNo: k.slice(4), refNo: '' } : { key: k, invNo: '', refNo: r };
+    });
 
     if (isFullScan && Array.isArray(liveVouchers) && liveVouchers.length > 0) {
       let liveUnpaidSum = 0;
       let liveValid = 0;
-      const changeRefSet = new Set(changes.map((c) => String(c.voucher.refNo).trim().toUpperCase()));
+      const changeKeySet = new Set(changes.map((c) => vKey(c.voucher)));
       const liveKept = [];
       for (const v of liveVouchers) {
         if (v.statusType !== 'unpaid' && v.statusType !== 'paid') continue;
         liveValid++;
         if (v.isUnpaid) {
           liveUnpaidSum += v.amount;
-          if (!changeRefSet.has(String(v.refNo).trim().toUpperCase())) {
+          if (!changeKeySet.has(vKey(v))) {
             liveKept.push(v);
           }
         }
@@ -700,8 +745,8 @@
       ]
     };
 
-    // Update persisted doneRefs in storage
-    plan.doneRefs = changes.filter((c) => state.doneStatus.get(c.voucher.refNo) === 'saved').map((c) => c.voucher.refNo);
+    // Update persisted doneRefs (canonical keys) & fresh refNos in storage
+    plan.doneRefs = changes.filter((c) => state.doneStatus.get(vKey(c.voucher)) === 'saved').map((c) => vKey(c.voucher));
     persistDatePlans();
     renderResult();
 
@@ -724,7 +769,7 @@
     let done = 0;
     if (sol && sol.changes) {
       for (const ch of sol.changes) {
-        if (state.doneStatus.get(ch.voucher.refNo) === 'saved') done++;
+        if (state.doneStatus.get(vKey(ch.voucher)) === 'saved') done++;
       }
     }
     const pending = Math.max(0, total - done);
@@ -941,7 +986,8 @@
     const sol = getActiveSolution();
     if (!sol) return;
     for (const ch of sol.changes) {
-      state.selectedRefs.add(ch.voucher.refNo);
+      const k = vKey(ch.voucher);
+      if (k) state.selectedRefs.add(k);
     }
   }
 
@@ -954,15 +1000,29 @@
     });
   }
 
-  function findPlannedChangeForRef(refNo) {
-    if (!refNo) return null;
-    const key = String(refNo).trim().toUpperCase();
+  function findPlannedChangeForIdentity(identity) {
+    if (!identity) return null;
+    const k = typeof identity === 'string' ? vKey(identity) : identity.key || vKey(identity);
+    const refUpper =
+      typeof identity === 'object' && identity.refNo ? String(identity.refNo).trim().toUpperCase() : '';
     const sol = getActiveSolution();
     if (sol && Array.isArray(sol.changes)) {
-      const hit = sol.changes.find((c) => c.voucher && String(c.voucher.refNo).trim().toUpperCase() === key);
-      if (hit) return hit;
+      const hitByKey = k && sol.changes.find((c) => c.voucher && vKey(c.voucher) === k);
+      if (hitByKey) return hitByKey;
+      if (refUpper) {
+        const hitByRef = sol.changes.find(
+          (c) => c.voucher && String(c.voucher.refNo || '').trim().toUpperCase() === refUpper
+        );
+        if (hitByRef) return hitByRef;
+      }
     }
-    return state.savedTargets.get(key) || null;
+    if (k && state.savedTargets.has(k)) return state.savedTargets.get(k);
+    if (refUpper) {
+      for (const m of state.savedTargets.values()) {
+        if (m && m.voucher && String(m.voucher.refNo || '').trim().toUpperCase() === refUpper) return m;
+      }
+    }
+    return null;
   }
 
   function phaseLabel(phase) {
@@ -980,7 +1040,6 @@
         state.resumeSignature = 'NONE';
         elResume.style.display = 'none';
         elResume.innerHTML = '';
-        // Hide auto-controls if there is no active solution list either
         const sol = getActiveSolution();
         if (!sol || !sol.changes || sol.changes.length === 0) {
           elAutoControls.style.display = 'none';
@@ -990,15 +1049,22 @@
       return;
     }
 
-    const openRef = (editor.getCurrentlyOpenRefNo && editor.getCurrentlyOpenRefNo()) || '(phiếu đang mở)';
+    const openId =
+      (editor.getCurrentlyOpenIdentity && editor.getCurrentlyOpenIdentity()) || {
+        invNo: '',
+        refNo: (editor.getCurrentlyOpenRefNo && editor.getCurrentlyOpenRefNo()) || '',
+        key: '',
+        displayLabel: ''
+      };
+    const openDisplay = openId.displayLabel || openId.refNo || '(phiếu đang mở)';
+    const openSubRef = openId.invNo && openId.refNo ? ` (${openId.refNo})` : '';
     const phase = (editor.getOpenVoucherPhase && editor.getOpenVoucherPhase()) || 'UNKNOWN';
-    const planned = findPlannedChangeForRef(openRef);
+    const planned = findPlannedChangeForIdentity(openId);
     const debtAcc = elDebtAcc.value.trim() || '1388';
     const isRunningNow = editor.isRunning();
     const dir = planned ? planned.direction : state.manualResumeDir;
-    const sig = `${openRef}|${phase}|${planned ? 'P' : 'M'}|${dir}|${debtAcc}|${isRunningNow ? 1 : 0}`;
+    const sig = `${openId.key || openDisplay}|${openId.refNo}|${phase}|${planned ? 'P' : 'M'}|${dir}|${debtAcc}|${isRunningNow ? 1 : 0}`;
 
-    // Always ensure the Auto-save checkbox + Stop row is visible when a voucher detail is open
     const sol = getActiveSolution();
     const hasList = Boolean(sol && sol.changes && sol.changes.length > 0);
     elAutoControls.style.display = 'flex';
@@ -1021,7 +1087,7 @@
     elResume.innerHTML = `
       <div class="mvnp-resume-box">
         <div class="mvnp-resume-meta">
-          <span><strong>📂 Đang mở: ${esc(openRef)}</strong></span>
+          <span><strong>📂 Đang mở: ${esc(openDisplay)}</strong><span style="color:#64748b;font-weight:400;">${esc(openSubRef)}</span></span>
           <span class="mvnp-tag mvnp-tag-amber">${esc(phaseLabel(phase))}</span>
         </div>
         <div class="mvnp-row" style="justify-content:space-between;flex-wrap:wrap;gap:5px;">
@@ -1032,7 +1098,7 @@
               class="mvnp-btn mvnp-btn-secondary mvnp-btn-xs"
               type="button"
               ${isRunningNow ? 'disabled' : ''}
-              title="Loại phiếu này (không thể bỏ ghi/sửa) và tìm phương án thay thế khác"
+              title="Loại hóa đơn này (không thể bỏ ghi/sửa) và tìm phương án thay thế khác"
             >
               🔒 Loại
             </button>
@@ -1060,21 +1126,21 @@
     const btnResumeLock = elResume.querySelector('#mvnp-btn-resume-lock');
     if (btnResumeLock) {
       btnResumeLock.addEventListener('click', async () => {
-        const curRef = (editor.getCurrentlyOpenRefNo && editor.getCurrentlyOpenRefNo()) || openRef;
-        if (!curRef || curRef.startsWith('(')) return;
-        addLog(`🔒 Người dùng loại phiếu ${curRef} → tìm phương án thay thế...`);
-        await lockVoucherAndFindAlternative(curRef, 'Không sửa được / đã loại thủ công');
+        const curId = (editor.getCurrentlyOpenIdentity && editor.getCurrentlyOpenIdentity()) || openId;
+        if (!curId || !curId.key) return;
+        addLog(`🔒 Người dùng loại ${curId.displayLabel || curId.refNo} → tìm phương án thay thế...`);
+        await lockVoucherAndFindAlternative(curId, 'Không sửa được / đã loại thủ công');
       });
     }
 
     const btnResume = elResume.querySelector('#mvnp-btn-resume-now');
     if (btnResume) {
       btnResume.addEventListener('click', async () => {
-        const curRef = (editor.getCurrentlyOpenRefNo && editor.getCurrentlyOpenRefNo()) || openRef;
-        const matched = findPlannedChangeForRef(curRef);
+        const curId = (editor.getCurrentlyOpenIdentity && editor.getCurrentlyOpenIdentity()) || openId;
+        const matched = findPlannedChangeForIdentity(curId);
         const chosenDir = matched ? matched.direction : state.manualResumeDir;
         const changeItem = matched || {
-          voucher: { refNo: curRef, invNo: '', pageNumber: 1 },
+          voucher: { key: curId.key, invNo: curId.invNo, refNo: curId.refNo, pageNumber: 1 },
           direction: chosenDir,
           amount: 0,
           shortLabel:
@@ -1104,12 +1170,12 @@
     const sol = getActiveSolution();
     persistActiveTargets(sol);
 
-    const doneRefSet = new Set();
-    for (const [ref, st] of state.doneStatus.entries()) {
-      if (st === 'saved') doneRefSet.add(ref);
+    const doneKeySet = new Set();
+    for (const [k, st] of state.doneStatus.entries()) {
+      if (st === 'saved') doneKeySet.add(k);
     }
-    const lockedRefSet = new Set(Array.from(state.lockedRefs.values()).map((x) => x.refNo));
-    reader.setHighlightsFromSolution(sol, doneRefSet, lockedRefSet);
+    const lockedKeySet = new Set(Array.from(state.lockedRefs.keys()));
+    reader.setHighlightsFromSolution(sol, doneKeySet, lockedKeySet);
     renderPinnedBar();
     renderLockedBar();
 
@@ -1171,7 +1237,7 @@
     }
 
     const totalChanges = sol.changes.length;
-    const doneChanges = sol.changes.filter((c) => state.doneStatus.get(c.voucher.refNo) === 'saved').length;
+    const doneChanges = sol.changes.filter((c) => state.doneStatus.get(vKey(c.voucher)) === 'saved').length;
     const pendingChanges = Math.max(0, totalChanges - doneChanges);
 
     if (res.fromSavedPlan) {
@@ -1254,9 +1320,11 @@
       <div class="mvnp-list">
         ${sol.changes
           .map((ch, idx) => {
-            const ref = ch.voucher.refNo;
-            const isChecked = state.selectedRefs.has(ref);
-            const done = state.doneStatus.get(ref);
+            const key = vKey(ch.voucher);
+            const mainLabel = vLabel(ch.voucher);
+            const subRef = ch.voucher.invNo && ch.voucher.refNo ? ch.voucher.refNo : '';
+            const isChecked = state.selectedRefs.has(key);
+            const done = state.doneStatus.get(key);
             const dirClass =
               ch.direction === 'UNPAID_TO_PAID' ? 'dir-unpaid-to-paid' : 'dir-paid-to-unpaid';
             const tagHtml =
@@ -1275,9 +1343,14 @@
                 ? `<div style="font-size:11px;color:#92400e;">
                     ⚠️ Trùng số tiền với:
                     <select class="mvnp-peer-select" data-change-idx="${idx}" style="font-size:11px;padding:1px 4px;border-radius:4px;border:1px solid #cbd5e1;">
-                      <option value="${esc(ref)}" selected>${esc(ref)} (đang chọn)</option>
+                      <option value="${esc(key)}" selected>${esc(mainLabel)}${subRef ? ' (' + esc(subRef) + ')' : ''} (đang chọn)</option>
                       ${ch.duplicatePeers
-                        .map((p) => `<option value="${esc(p.refNo)}">${esc(p.refNo)}${p.invNo ? ' (HĐ ' + esc(p.invNo) + ')' : ''}</option>`)
+                        .map((p) => {
+                          const pk = vKey(p);
+                          const pl = vLabel(p);
+                          const pr = p.invNo && p.refNo ? ' (' + esc(p.refNo) + ')' : '';
+                          return `<option value="${esc(pk)}">${esc(pl)}${pr}</option>`;
+                        })
                         .join('')}
                     </select>
                   </div>`
@@ -1294,10 +1367,10 @@
               <div class="mvnp-item ${dirClass} ${done ? 'done' : ''}">
                 <div class="mvnp-item-top">
                   <label style="display:flex;align-items:center;gap:6px;cursor:pointer;flex-wrap:wrap;">
-                    <input type="checkbox" class="mvnp-item-cb" data-ref="${esc(ref)}" ${isChecked ? 'checked' : ''} />
-                    <span class="mvnp-ref">${esc(ref)}</span>
+                    <input type="checkbox" class="mvnp-item-cb" data-key="${esc(key)}" ${isChecked ? 'checked' : ''} />
+                    <span class="mvnp-ref">${esc(mainLabel)}</span>
                     ${pageBadgeHtml}
-                    ${ch.voucher.invNo ? `<span style="font-size:11px;color:#64748b;">HĐ ${esc(ch.voucher.invNo)}</span>` : ''}
+                    ${subRef ? `<span style="font-size:11px;color:#64748b;">${esc(subRef)}</span>` : ''}
                   </label>
                   <span class="mvnp-amount">${esc(solver.formatMoneyVND(ch.amount))}</span>
                 </div>
@@ -1311,7 +1384,7 @@
                       type="button"
                       class="mvnp-btn mvnp-btn-secondary mvnp-btn-xs mvnp-item-action-btn mvnp-btn-lock"
                       data-change-idx="${idx}"
-                      title="Loại phiếu ${esc(ref)} (không thể sửa/bỏ ghi) và tìm phương án thay thế"
+                      title="Loại ${esc(mainLabel)} (không thể sửa/bỏ ghi) và tìm phương án thay thế"
                     >
                       🔒
                     </button>
@@ -1334,42 +1407,46 @@
     // Bind checkboxes
     elList.querySelectorAll('.mvnp-item-cb').forEach((cb) => {
       cb.addEventListener('change', () => {
-        const ref = cb.getAttribute('data-ref');
-        if (cb.checked) state.selectedRefs.add(ref);
-        else state.selectedRefs.delete(ref);
+        const k = cb.getAttribute('data-key');
+        if (cb.checked) state.selectedRefs.add(k);
+        else state.selectedRefs.delete(k);
         updateRunAllLabel();
       });
     });
 
-    // Bind peer swapper (swap identical-amount voucher)
+    // Bind peer swapper (swap identical-amount voucher by canonical key)
     elList.querySelectorAll('.mvnp-peer-select').forEach((sel) => {
       sel.addEventListener('change', () => {
         const idx = Number(sel.getAttribute('data-change-idx'));
-        const newRef = sel.value;
+        const newKey = sel.value;
         const ch = sol.changes[idx];
-        if (!ch || newRef === ch.voucher.refNo) return;
-        const peerIdx = ch.duplicatePeers.findIndex((p) => p.refNo === newRef);
+        if (!ch || newKey === vKey(ch.voucher)) return;
+        const peerIdx = ch.duplicatePeers.findIndex((p) => vKey(p) === newKey);
         if (peerIdx === -1) return;
 
         const oldVoucher = ch.voucher;
         const newVoucher = ch.duplicatePeers[peerIdx];
+        const oldKey = vKey(oldVoucher);
+        const targetKey = vKey(newVoucher);
         // Swap in-place
         ch.duplicatePeers[peerIdx] = oldVoucher;
         ch.voucher = newVoucher;
 
         // Keep selection updated
-        if (state.selectedRefs.has(oldVoucher.refNo)) {
-          state.selectedRefs.delete(oldVoucher.refNo);
-          state.selectedRefs.add(newVoucher.refNo);
+        if (state.selectedRefs.has(oldKey)) {
+          state.selectedRefs.delete(oldKey);
+          state.selectedRefs.add(targetKey);
         }
 
         // Update keptUnpaid if UNPAID_TO_PAID
         if (ch.direction === 'UNPAID_TO_PAID') {
-          const kuIdx = sol.keptUnpaid.findIndex((v) => v.refNo === newVoucher.refNo);
+          const kuIdx = sol.keptUnpaid.findIndex((v) => vKey(v) === targetKey);
           if (kuIdx !== -1) sol.keptUnpaid[kuIdx] = oldVoucher;
         }
 
-        if (state.activeDateKey) saveCurrentPlanForDate(state.activeDateKey);
+        if (state.activeDateKey && state.datePlans[state.activeDateKey]) {
+          saveCurrentPlanForDate(state.activeDateKey);
+        }
         renderResult();
       });
     });
@@ -1380,8 +1457,8 @@
         const idx = Number(btn.getAttribute('data-change-idx'));
         const ch = sol.changes[idx];
         if (!ch) return;
-        addLog(`🔒 Loại phiếu ${ch.voucher.refNo} khỏi danh sách sửa → tìm phương án khác...`);
-        await lockVoucherAndFindAlternative(ch.voucher.refNo, 'Đã loại thủ công');
+        addLog(`🔒 Loại ${vLabel(ch.voucher)} khỏi danh sách sửa → tìm phương án khác...`);
+        await lockVoucherAndFindAlternative(ch.voucher, 'Đã loại thủ công');
       });
     });
 
@@ -1393,7 +1470,7 @@
         if (!ch) return;
         try {
           updateRunningUi(true);
-          await editor.openVoucherByRefNo(ch.voucher.refNo, addLog, ch.voucher.pageNumber);
+          await editor.openVoucherByRefNo(ch.voucher, addLog, ch.voucher.pageNumber);
         } catch (err) {
           addLog(`❌ ${err.message || err}`);
         } finally {
@@ -1419,7 +1496,7 @@
   function updateRunAllLabel() {
     const sol = getActiveSolution();
     if (!sol) return;
-    const count = sol.changes.filter((c) => state.selectedRefs.has(c.voucher.refNo)).length;
+    const count = sol.changes.filter((c) => state.selectedRefs.has(vKey(c.voucher))).length;
     const modeLabel = elAutoSave.checked ? 'Tự sửa, Cất & Ghi sổ' : 'Tự điền phiếu đầu (An toàn)';
     elBtnRunAll.textContent = `⚡ ${modeLabel} (${count} phiếu)`;
   }
@@ -1446,10 +1523,12 @@
     try {
       const res = await editor.runBatch(changeItems, opts, {
         onLog: addLog,
-        onItemDone: (refNo, status) => {
-          state.doneStatus.set(refNo, status);
+        onItemDone: (voucherKey, status) => {
+          const k = vKey(voucherKey);
+          if (!k) return;
+          state.doneStatus.set(k, status);
           if (status === 'saved') {
-            state.selectedRefs.delete(refNo);
+            state.selectedRefs.delete(k);
           }
           if (state.activeDateKey && state.datePlans[state.activeDateKey]) {
             saveCurrentPlanForDate(state.activeDateKey);
@@ -1472,10 +1551,10 @@
         }
       } else if (res.aborted) {
         setStatus('warn', '🛑 Đã dừng khẩn cấp theo yêu cầu của bạn.');
-      } else if (res.lockedVoucher && res.lockedVoucher.refNo) {
-        // Automatically exclude locked voucher (e.g. linked <Thu tiền>) and find an alternative plan!
+      } else if (res.lockedVoucher && (res.lockedVoucher.key || res.lockedVoucher.invNo || res.lockedVoucher.refNo)) {
+        // Automatically exclude locked voucher (keyed by Số hóa đơn!) and find an alternative plan
         updateRunningUi(false);
-        await lockVoucherAndFindAlternative(res.lockedVoucher.refNo, res.lockedVoucher.reason);
+        await lockVoucherAndFindAlternative(res.lockedVoucher, res.lockedVoucher.reason);
         return;
       } else {
         setStatus('err', `❌ Dừng vì gặp lỗi: ${esc(res.error)}`);
@@ -1539,13 +1618,8 @@
         state.lockedRefs.clear();
         if (existingPlan && Array.isArray(existingPlan.lockedRefs)) {
           for (const lk of existingPlan.lockedRefs) {
-            const refStr = typeof lk === 'string' ? lk : lk && lk.refNo;
-            if (refStr) {
-              state.lockedRefs.set(String(refStr).trim().toUpperCase(), {
-                refNo: refStr,
-                reason: (lk && lk.reason) || 'Không thể sửa'
-              });
-            }
+            const entry = normalizeLockedEntry(lk, lk && lk.reason);
+            if (entry.key) state.lockedRefs.set(entry.key, entry);
           }
         }
       }
@@ -1578,9 +1652,10 @@
 
       if (lockedNotice) {
         const sol = getActiveSolution();
+        const lockedLbl = lockedNotice.label || lockedNotice.refNo || '';
         setStatus(
           'warn',
-          `🔒 Phiếu <strong>${esc(lockedNotice.refNo)}</strong> không thể bỏ ghi (${esc(lockedNotice.reason)}). Đã tự loại <strong>${esc(lockedNotice.refNo)}</strong> và tìm ra phương án thay thế mới: <strong>${sol ? sol.changeCount : 0} phiếu</strong> (lệch <strong>${sol ? esc(solver.formatMoneyVND(sol.diff)) : '0'}</strong>)!`
+          `🔒 <strong>${esc(lockedLbl)}</strong> không thể bỏ ghi (${esc(lockedNotice.reason)}). Đã tự loại <strong>${esc(lockedLbl)}</strong> và tìm ra phương án thay thế mới: <strong>${sol ? sol.changeCount : 0} phiếu</strong> (lệch <strong>${sol ? esc(solver.formatMoneyVND(sol.diff)) : '0'}</strong>)!`
         );
       }
 
@@ -1693,9 +1768,10 @@
   elBtnRunAll.addEventListener('click', async () => {
     const sol = getActiveSolution();
     if (!sol) return;
-    const items = sol.changes.filter(
-      (c) => state.selectedRefs.has(c.voucher.refNo) && state.doneStatus.get(c.voucher.refNo) !== 'saved'
-    );
+    const items = sol.changes.filter((c) => {
+      const k = vKey(c.voucher);
+      return state.selectedRefs.has(k) && state.doneStatus.get(k) !== 'saved';
+    });
     await executeChanges(items);
   });
 
@@ -1737,7 +1813,9 @@
         ch.direction === 'UNPAID_TO_PAID'
           ? 'Chua TT -> Da TT (Tien mat)'
           : `Da TT -> Chua TT [Sua TK cong no -> ${debtAcc}]`;
-      lines.push(`  • ${ch.voucher.refNo} | HD ${ch.voucher.invNo || '-'} | ${solver.formatMoneyVND(ch.amount)} | ${note}`);
+      const invPart = ch.voucher.invNo ? `HD ${ch.voucher.invNo}` : ch.voucher.refNo;
+      const refPart = ch.voucher.invNo && ch.voucher.refNo ? ` | ${ch.voucher.refNo}` : '';
+      lines.push(`  • ${invPart}${refPart} | ${solver.formatMoneyVND(ch.amount)} | ${note}`);
     }
     try {
       await navigator.clipboard.writeText(lines.join('\n'));
@@ -1824,33 +1902,40 @@
       }
     }
 
-    // 2. Live-sync manual edits on visible rows for the currently active date plan
+    // 2. Live-sync manual edits on visible rows by Số hóa đơn (immune to MISA renumbering Số chứng từ!)
     if (state.activeDateKey === peek.dateKey && state.result && state.result.ok) {
       const sol = getActiveSolution();
       if (!sol || !sol.changes || sol.changes.length === 0) return;
 
-      const visMap = new Map();
+      const visByKey = new Map();
       for (const v of peek.visibleRows) {
-        if (v && v.refNo) visMap.set(String(v.refNo).trim().toUpperCase(), v);
+        const k = vKey(v);
+        if (k) visByKey.set(k, v);
       }
 
       let changed = false;
       for (const ch of sol.changes) {
-        const ref = ch.voucher && ch.voucher.refNo;
-        if (!ref) continue;
-        const live = visMap.get(String(ref).trim().toUpperCase());
+        const k = vKey(ch.voucher);
+        if (!k) continue;
+        const live = visByKey.get(k);
         if (!live) continue;
 
+        // Keep refNo fresh if MISA renumbered Số chứng từ (e.g. PT05843 -> PT16028)
+        if (live.refNo && ch.voucher.refNo !== live.refNo) {
+          ch.voucher.refNo = live.refNo;
+          changed = true;
+        }
+
         const doneNow = isVoucherMatchingPlanDone(live, ch.direction);
-        const wasDone = state.doneStatus.get(ref) === 'saved';
+        const wasDone = state.doneStatus.get(k) === 'saved';
 
         if (doneNow && !wasDone) {
-          state.doneStatus.set(ref, 'saved');
-          state.selectedRefs.delete(ref);
+          state.doneStatus.set(k, 'saved');
+          state.selectedRefs.delete(k);
           changed = true;
         } else if (!doneNow && wasDone) {
-          state.doneStatus.delete(ref);
-          state.selectedRefs.add(ref);
+          state.doneStatus.delete(k);
+          state.selectedRefs.add(k);
           changed = true;
         }
       }

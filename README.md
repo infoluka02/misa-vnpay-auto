@@ -1,4 +1,4 @@
-# ⚡ MISA VNPay Auto — Chrome / Edge Extension (`v1.8`)
+# ⚡ MISA VNPay Auto — Chrome / Edge Extension (`v1.9`)
 
 Tự động đối chiếu tổng tiền VNPay cuối ngày trực tiếp trên **MISA AMIS Kế toán** (`https://actapp.misa.vn/app/SA/SAVoucher`) và hỗ trợ tự động sửa phiếu đúng quy trình:
 
@@ -41,7 +41,8 @@ Tự động đối chiếu tổng tiền VNPay cuối ngày trực tiếp trên
    - **Cam đậm (`💵`, viền liền):** Chuyển `Chưa TT → Đã TT (Tiền mặt)`.
    - **Xanh dương đậm (`🔷`, viền đứt):** Chuyển `Đã TT → Chưa TT` và tự đổi `TK công nợ → 1388` trên tất cả các dòng *(dùng tính năng sao chép nhanh dòng dưới của MISA + kiểm tra lại 100% dòng)*.
    - **Xám gạch ngang (`🔒`):** Phiếu khóa không sửa được (VD đã có phát sinh `<Thu tiền>`).
-5. **Lưu lịch sử & ghim phương án theo ngày:**
+5. **Theo dõi theo `Số hóa đơn` & lưu lịch sử theo ngày:**
+   - Từ `v1.9`, Extension nhận diện, tô màu, tìm mở phiếu và khóa phiếu theo **`Số hóa đơn`** *(dự phòng `Số chứng từ` nếu phiếu chưa xuất hóa đơn)* — nên dù MISA tự đổi lại `Số chứng từ` (`PT...`) sau khi chuyển `Chưa TT ↔ Đã TT`, tool vẫn khớp chính xác 100%.
    - Phương án tìm được tự động lưu theo **Ngày hạch toán** (xem lại ở nút **`📅`** trên thanh tiêu đề).
    - Khi bạn sửa tay, bấm F5, hoặc lọc quay lại ngày đó: tool **giữ nguyên đúng phương án đã lưu**, tự đánh dấu **`✔ Đã xong`** cho các phiếu đã đổi trạng thái và chỉ giữ nổi bật các phiếu còn lại chưa sửa.
    - Chỉ khi bấm **`🗑 Xóa & Tìm mới`** *(hoặc nhập con số tổng VNPay khác)* thì tool mới tính lại tổ hợp mới từ đầu.
@@ -49,7 +50,7 @@ Tự động đối chiếu tổng tiền VNPay cuối ngày trực tiếp trên
    - **Chế độ An toàn (mặc định — chưa tick `Tự bấm Cất, Ghi sổ & Đóng`):** Bấm **Tự sửa** → bot mở phiếu, `Bỏ ghi`, `Sửa`, điền trạng thái & `TK 1388` rồi **dừng trước nút `Cất`** để bạn kiểm tra mắt thường.
    - **Chạy tự động hàng loạt:** Tick **`Tự bấm Cất, Ghi sổ & Đóng`** → bấm **`⚡ Tự sửa, Cất & Ghi sổ`**. Bot tự chạy lần lượt từng phiếu, xác nhận hộp thoại MISA, `Cất`, `Ghi sổ` lại và tự bấm **`✕`** đóng phiếu chuyển sang đơn tiếp theo.
    - **Dừng khẩn cấp bất kỳ lúc nào:** Bấm phím **`ESC`** trên bàn phím hoặc nút **`🛑 Dừng (ESC)`**.
-   - **Nối tiếp bước đang làm tay dở:** Nếu bạn đang tự mở phiếu và bấm tay dở bước (`Bỏ ghi`, `Sửa`, `Cất`...), mở panel và bấm **`▶ Tiếp tục bước dở`** trong khung xanh `📂 Đang mở: PT...` để bot làm nốt phần còn lại.
+   - **Nối tiếp bước đang làm tay dở:** Nếu bạn đang tự mở phiếu và bấm tay dở bước (`Bỏ ghi`, `Sửa`, `Cất`...), mở panel và bấm **`▶ Tiếp tục bước dở`** trong khung xanh `📂 Đang mở: HĐ ...` để bot làm nốt phần còn lại.
    - **Phiếu không bỏ ghi được (đã có phát sinh `<Thu tiền>`):** Bot tự bấm `Không`, đóng phiếu, thêm vào **`🔒 Đã loại (không sửa)`** và **tự tìm phương án thay thế** bằng các đơn khác *(hoặc bạn tự bấm nút **`🔒`** ngay trên từng thẻ phiếu)*.
 
 ---
@@ -68,7 +69,7 @@ Tự động đối chiếu tổng tiền VNPay cuối ngày trực tiếp trên
 ## 4. Dành cho người phát triển (Phát hành bản mới & Debug)
 
 ### Phát hành phiên bản mới lên GitHub Pages (30 giây)
-1. Sửa code và tăng số `"version"` trong `manifest.json` (VD `1.8.0` → `1.9.0`).
+1. Sửa code và tăng số `"version"` trong `manifest.json` (VD `1.9.0` → `1.10.0`).
 2. Chạy test cục bộ: `node test-solver.mjs`
 3. Đẩy lên nhánh `main`:
    ```bash
