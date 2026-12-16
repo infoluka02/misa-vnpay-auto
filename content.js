@@ -25,7 +25,7 @@
       chrome.runtime &&
       typeof chrome.runtime.getManifest === 'function' &&
       chrome.runtime.getManifest().version) ||
-    '2.0.2';
+    '2.0.3';
 
   const vKey = (v) => (reader && typeof reader.getVoucherKey === 'function' ? reader.getVoucherKey(v) : '');
   const vLabel = (v) =>
@@ -292,10 +292,15 @@
       </div>
 
       <div id="mvnp-log-wrap" style="display:none;">
-        <button id="mvnp-log-toggle" class="mvnp-log-toggle" type="button">
-          <span id="mvnp-log-title">▸ Nhật ký (0)</span>
-          <span style="font-size:10px;opacity:0.8;">Bấm mở/thu</span>
-        </button>
+        <div class="mvnp-row" style="gap:4px;">
+          <button id="mvnp-log-toggle" class="mvnp-log-toggle" type="button" style="flex:1;">
+            <span id="mvnp-log-title">▸ Nhật ký (0)</span>
+            <span style="font-size:10px;opacity:0.8;">Mở/thu</span>
+          </button>
+          <button id="mvnp-btn-copy-log" class="mvnp-btn mvnp-btn-secondary mvnp-btn-xs" type="button" title="Copy toàn bộ nội dung Nhật ký vào Clipboard">
+            Copy Log
+          </button>
+        </div>
         <div id="mvnp-log-box" class="mvnp-log" style="display:none;"></div>
       </div>
     </div>
@@ -1875,6 +1880,22 @@
   elLogToggle.addEventListener('click', () => {
     setLogExpanded(!logExpanded);
   });
+
+  const elBtnCopyLog = panel.querySelector('#mvnp-btn-copy-log');
+  if (elBtnCopyLog) {
+    elBtnCopyLog.addEventListener('click', async () => {
+      const txt = state.logs.join('\n');
+      if (!txt) return;
+      try {
+        await navigator.clipboard.writeText(txt);
+        const orig = elBtnCopyLog.textContent;
+        elBtnCopyLog.textContent = '✓ Đã copy';
+        setTimeout(() => {
+          elBtnCopyLog.textContent = orig;
+        }, 1500);
+      } catch (_) {}
+    });
+  }
 
   elBtnMinimize.addEventListener('click', () => {
     panel.classList.add('hidden');

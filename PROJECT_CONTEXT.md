@@ -1,7 +1,7 @@
 # Project Context — MISA VNPay Auto Reconcile (Chrome Extension)
 
 > **Origin conversation:** [Tự Động Hóa Đối Chiếu Misa](conversation://e0edfa95-5edd-445b-9ca5-9b605e9bed81)
-> **Current version:** `v2.0.2`
+> **Current version:** `v2.0.3`
 > **Repository:** https://github.com/infoluka02/misa-vnpay-auto
 > **Update Server (GitHub Pages):** https://infoluka02.github.io/misa-vnpay-auto/
 
@@ -26,7 +26,7 @@ Tự động hóa quy trình đối chiếu tiền VNPay cuối ngày trên **MI
    - Hỗ trợ **Chế độ An toàn** (dừng trước `Cất`), **`▶ Tiếp tục bước dở`** (nối tiếp từ bất kỳ bước làm tay nào), dừng khẩn cấp `ESC`, bảng màu **tương phản cao cho người mù màu** (Cam đậm / Xanh dương đậm / Vàng tươi), nút kéo thả không che nút MISA, và **`🔴 Record`** ghi thao tác ẩn danh để tinh chỉnh tool.
 
 ## Cấu trúc mã nguồn
-- `manifest.json` — Manifest V3 Chrome Extension (`https://actapp.misa.vn/*`, v2.0.2).
+- `manifest.json` — Manifest V3 Chrome Extension (`https://actapp.misa.vn/*`, v2.0.3).
 - `solver.js` — Thuật toán nhánh cận + đối ngẫu (complement search cho ngày >10 phiếu) + ngưỡng lệch `tolerance` + đa nghiệm + phiếu trùng số tiền + `excludedRefs` (phiếu khóa theo `Số hóa đơn` / `Số chứng từ`).
 - `xlsx-lite.js` — Đọc trực tiếp file `.xlsx`/`.csv`/paste Excel không phụ thuộc thư viện ngoài (tự nhận diện cột & định dạng ngày Mỹ/Việt + Excel serial dates) và xuất file báo cáo Excel `.xlsx` 2 sheet có định dạng & tô màu.
 - `batch-runner.js` — Bộ chạy tự động nhiều ngày theo danh sách: tự mở `Bộ lọc` MISA, quét, giải theo ngưỡng lệch, tự sửa/loại phiếu khóa `<Thu tiền>`, bấm `Làm mới` check lại sau sửa, tiếp tục ngày kế khi lỗi và xuất báo cáo `.xlsx`.

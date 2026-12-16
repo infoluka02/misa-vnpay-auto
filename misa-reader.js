@@ -1360,6 +1360,21 @@
     const tableInfo = findVoucherTable();
     const tableTop = tableInfo ? tableInfo.table.getBoundingClientRect().top : 260;
 
+    // 0. Direct MISA list-toolbar class match (works at ANY scroll offset, even when y < 40px!)
+    const directSel =
+      kind === 'filter'
+        ? '.ls-toolbar-icon-btn.ls-filter, .ls-filter, [class*="ls-toolbar"] [class*="filter"]'
+        : '.ls-toolbar-icon-btn.ls-refresh, .ls-refresh, [class*="ls-toolbar"] [class*="refresh"]';
+    const directHits = Array.from(document.querySelectorAll(directSel)).filter((el) => {
+      if (el.closest('#misa-vnp-panel') || !isVisible(el)) return false;
+      if (tableInfo && tableInfo.table.contains(el)) return false;
+      const r = el.getBoundingClientRect();
+      return r.width >= 10 && r.width <= 72 && r.height >= 10 && r.height <= 64 && r.bottom <= tableTop + 20;
+    });
+    if (directHits.length > 0) {
+      return directHits[0];
+    }
+
     // 1. Semantic match in toolbar strip above the list table
     const candidates = Array.from(
       document.querySelectorAll('button, [role="button"], div, span, a, i')
@@ -1367,7 +1382,7 @@
       if (el.closest('#misa-vnp-panel') || !isVisible(el)) return false;
       if (tableInfo && tableInfo.table.contains(el)) return false;
       const r = el.getBoundingClientRect();
-      if (r.top < 40 || r.bottom > tableTop + 12) return false;
+      if (r.top < -5 || r.bottom > tableTop + 16) return false;
       if (r.width < 12 || r.width > 64 || r.height < 12 || r.height > 54) return false;
 
       const title = normText(
@@ -1418,7 +1433,7 @@
     const anchorBtns = Array.from(document.querySelectorAll('button, div, span')).filter((el) => {
       if (el.closest('#misa-vnp-panel') || !isVisible(el) || el.children.length > 3) return false;
       const r = el.getBoundingClientRect();
-      if (r.top < 40 || r.bottom > tableTop + 12) return false;
+      if (r.top < -5 || r.bottom > tableTop + 16) return false;
       const t = normText(el.innerText || el.textContent);
       return t === 'thêm bằng ai' || t === 'thêm';
     });
@@ -1627,7 +1642,7 @@
     const els = Array.from(document.querySelectorAll('div, span, a')).filter((el) => {
       if (el.closest('#misa-vnp-panel') || !isVisible(el) || el.children.length > 3) return false;
       const r = el.getBoundingClientRect();
-      return r.top >= 40 && r.bottom <= tableTop + 8;
+      return r.top >= -5 && r.bottom <= tableTop + 12;
     });
     for (const el of els) {
       const t = normText(el.innerText || el.textContent);
