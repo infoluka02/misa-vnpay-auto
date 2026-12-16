@@ -212,11 +212,15 @@ function loadPrivateKeyPem() {
     if (envKey.includes('BEGIN')) return envKey;
     return Buffer.from(envKey, 'base64').toString('utf8');
   }
+  const parentKeyPath = path.join(ROOT, '..', 'misa-vnpay-auto.crx-key.pem');
+  if (fs.existsSync(parentKeyPath)) {
+    return fs.readFileSync(parentKeyPath, 'utf8');
+  }
   const localKeyPath = path.join(ROOT, '.crx-key.pem');
   if (fs.existsSync(localKeyPath)) {
     return fs.readFileSync(localKeyPath, 'utf8');
   }
-  throw new Error('Missing CRX_PRIVATE_KEY env var or local .crx-key.pem signing key.');
+  throw new Error('Missing CRX_PRIVATE_KEY env var or ../misa-vnpay-auto.crx-key.pem signing key.');
 }
 
 // ---------- Main Build ----------
