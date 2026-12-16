@@ -861,7 +861,7 @@ tr.mvnp-hl-focus td {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  max-height: 205px;
+  max-height: 165px;
   overflow-y: auto;
   padding-right: 2px;
 }

@@ -1315,6 +1315,19 @@
   }
 
   function findFilterDrawer() {
+    // 1. Direct MISA filter panel selector (includes BOTH body and .ms-filter-panel__footer!)
+    const directPanel = Array.from(
+      document.querySelectorAll('.ms-filter-panel, [class*="ms-filter-panel"], [class*="filter-panel"]')
+    ).find((el) => {
+      if (el.closest('#misa-vnp-panel') || !isVisible(el)) return false;
+      const r = el.getBoundingClientRect();
+      if (r.width < 260 || r.height < 260) return false;
+      const txt = normText(el.innerText || el.textContent);
+      return txt.includes('từ ngày') || txt.includes('tu ngay') || Boolean(el.querySelector('.ms-filter-panel__footer'));
+    });
+    if (directPanel) return directPanel;
+
+    // 2. Fallback: walk ALL THE WAY up from "Từ ngày" to the OUTERMOST drawer container (so footer is included!)
     const vw = window.innerWidth || 1280;
     const labels = Array.from(document.querySelectorAll('label, span, div')).filter((el) => {
       if (el.closest('#misa-vnp-panel') || !isVisible(el) || el.children.length > 2) return false;
@@ -1323,20 +1336,22 @@
     });
 
     for (const fromLbl of labels) {
+      let outermost = null;
       let cur = fromLbl.parentElement;
       while (cur && cur !== document.body) {
         const r = cur.getBoundingClientRect();
-        if (r.width >= 260 && r.width <= 680 && r.height >= 260 && r.right >= vw * 0.5) {
+        if (r.width >= 260 && r.width <= 720 && r.height >= 260 && r.right >= vw * 0.5) {
           const txt = normText(cur.innerText || cur.textContent);
           if (
             (txt.includes('bộ lọc') || txt.includes('bo loc')) &&
             (txt.includes('đến ngày') || txt.includes('den ngay'))
           ) {
-            return cur;
+            outermost = cur;
           }
         }
         cur = cur.parentElement;
       }
+      if (outermost) return outermost;
     }
     return null;
   }
@@ -1364,6 +1379,7 @@
       if (kind === 'filter') {
         if (txt.includes('xóa điều kiện lọc')) return false;
         return (
+          cls.includes('ls-filter') ||
           title === 'lọc' ||
           title.includes('bộ lọc') ||
           title.includes('lọc dữ liệu') ||
@@ -1375,6 +1391,7 @@
       }
       if (kind === 'refresh') {
         return (
+          cls.includes('ls-refresh') ||
           title.includes('nạp') ||
           title.includes('làm mới') ||
           title.includes('tải lại') ||
@@ -1501,9 +1518,9 @@
 
     const options = Array.from(
       document.querySelectorAll(
-        '.combobox-item, .ms-combobox-item, .combo-dropdown-panel tr, .combo-dropdown-panel li, .dropdown-item, [role="option"]'
+        '.combobox-item, .ms-combobox-item, .ms-combobox__item, .combo-dropdown-panel tr, .combo-dropdown-panel li, .ms-dropdown-item, .dropdown-item, .ms-select-item, [role="option"], .ms-popper li, .ms-popper tr'
       )
-    ).filter((el) => !el.closest('#misa-vnp-panel') && isVisible(el));
+    ).filter((el) => !el.closest('#misa-vnp-panel') && el !== inp && isVisible(el));
 
     let picked = false;
     for (const opt of options) {
@@ -1543,11 +1560,24 @@
   }
 
   function findFilterSubmitButton(drawer) {
-    const btns = Array.from(
-      drawer.querySelectorAll('button, [role="button"], .ms-button, [class*="ms-btn"]')
-    ).filter(isVisible);
+    // 1. Direct MISA filter apply button (data-testid & .ms-filter-panel__footer)
+    const directApply = Array.from(
+      document.querySelectorAll(
+        'button[data-testid*="showfilterpanel-btn-apply"], .ms-filter-panel__footer button.ms-button-primary, .ms-filter-panel__footer button'
+      )
+    ).find((b) => {
+      if (b.closest('#misa-vnp-panel') || !isVisible(b)) return false;
+      const t = normText(b.innerText || b.textContent);
+      return t === 'lọc' || t === 'loc' || t === 'áp dụng' || t === 'ap dung';
+    });
+    if (directApply) return directApply;
 
-    // 1. Exact semantic match ("Lọc" / "Áp dụng")
+    // 2. Search inside drawer (or right-side viewport) for exact "Lọc" / "Áp dụng" primary button
+    const scope = drawer || document;
+    const btns = Array.from(
+      scope.querySelectorAll('button, [role="button"], .ms-button, [class*="ms-btn"]')
+    ).filter((b) => !b.closest('#misa-vnp-panel') && isVisible(b));
+
     for (const b of btns) {
       const t = normText(b.innerText || b.textContent);
       if (t === 'lọc' || t === 'loc' || t === 'áp dụng' || t === 'ap dung' || t === 'tìm kiếm') {
@@ -1555,25 +1585,37 @@
       }
     }
 
-    // 2. Fallback: bottom-right primary button (excluding "Bộ lọc mặc định", "Đặt lại", "Hủy", "Đóng")
-    const bottomBtns = btns.filter((b) => {
+    // 3. Global fallback: primary "Lọc" button near the bottom-right when drawer is open
+    const globalApply = Array.from(document.querySelectorAll('button')).find((b) => {
+      if (b.closest('#misa-vnp-panel') || !isVisible(b)) return false;
       const t = normText(b.innerText || b.textContent);
-      if (
-        !t ||
-        t.includes('bộ lọc mặc định') ||
-        t.includes('đặt lại') ||
-        t.includes('hủy') ||
-        t.includes('đóng') ||
-        t.includes('xóa')
-      ) {
-        return false;
-      }
+      if (t !== 'lọc' && t !== 'áp dụng') return false;
       const r = b.getBoundingClientRect();
-      return r.top > drawer.getBoundingClientRect().top + drawer.getBoundingClientRect().height * 0.6;
+      return r.left > (window.innerWidth || 1280) * 0.5 && r.top > 300;
     });
-    if (bottomBtns.length > 0) {
-      bottomBtns.sort((a, b) => b.getBoundingClientRect().right - a.getBoundingClientRect().right);
-      return bottomBtns[0];
+    if (globalApply) return globalApply;
+
+    // 4. Fallback: bottom-right primary button (excluding "Bộ lọc mặc định", "Đặt lại", "Hủy", "Đóng")
+    if (drawer) {
+      const bottomBtns = btns.filter((b) => {
+        const t = normText(b.innerText || b.textContent);
+        if (
+          !t ||
+          t.includes('bộ lọc mặc định') ||
+          t.includes('đặt lại') ||
+          t.includes('hủy') ||
+          t.includes('đóng') ||
+          t.includes('xóa')
+        ) {
+          return false;
+        }
+        const r = b.getBoundingClientRect();
+        return r.top > drawer.getBoundingClientRect().top + drawer.getBoundingClientRect().height * 0.6;
+      });
+      if (bottomBtns.length > 0) {
+        bottomBtns.sort((a, b) => b.getBoundingClientRect().right - a.getBoundingClientRect().right);
+        return bottomBtns[0];
+      }
     }
     return null;
   }
