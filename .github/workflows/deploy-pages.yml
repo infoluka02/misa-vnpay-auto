@@ -32,8 +32,10 @@ jobs:
       - name: Validate syntax & run solver unit tests
         run: |
           node -e "JSON.parse(require('fs').readFileSync('manifest.json','utf8'))"
+          node --check background.js
           node --check page-hook.js
           node --check solver.js
+          node --check telemetry.js
           node --check xlsx-lite.js
           node --check misa-reader.js
           node --check auto-editor.js
@@ -45,6 +47,7 @@ jobs:
       - name: Build CRX3, ZIP, updates.xml & version.json
         env:
           CRX_PRIVATE_KEY: ${{ secrets.CRX_PRIVATE_KEY }}
+          ERROR_WEBHOOK_URL: ${{ secrets.ERROR_WEBHOOK_URL }}
           PAGES_BASE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
         run: node scripts/build-release.mjs
 

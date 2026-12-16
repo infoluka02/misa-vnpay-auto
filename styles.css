@@ -950,3 +950,35 @@ tr.mvnp-hl-focus td {
   background: #e2e8f0;
   color: #334155;
 }
+
+/* Shared drawers above tabs + Error Tracking settings box */
+.mvnp-shared-drawers {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 0 10px;
+  flex-shrink: 0;
+}
+
+.mvnp-shared-drawers .mvnp-settings-drawer.open {
+  flex-direction: column;
+  align-items: stretch;
+  margin-top: 6px;
+}
+
+.mvnp-shared-drawers .mvnp-history-drawer.open {
+  margin-top: 6px;
+}
+
+.mvnp-shared-drawers #mvnp-update-box {
+  margin-top: 6px;
+}
+
+.mvnp-tel-box {
+  border-top: 1px dashed #cbd5e1;
+  padding-top: 6px;
+  margin-top: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}

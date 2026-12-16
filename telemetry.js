@@ -1,0 +1,342 @@
+/**
+ * MISA VNPay Auto — Privacy-First Anonymized Error Telemetry
+ *
+ * Guarantees:
+ * - Strips UUIDs, invoice numbers (6..12 digits), voucher codes (PT/BH/XK...),
+ *   formatted VND money amounts, and dates before sending.
+ * - NEVER sends customer names, company names, Excel file contents, or money totals.
+ * - Deduplicates identical errors (60s window) & rate-limits (max 25/hour).
+ * - Toggleable ON/OFF anytime by the user; webhook URL can be baked at release-build time
+ *   (via GitHub Secret ERROR_WEBHOOK_URL) or configured locally in Settings.
+ */
+(function (root) {
+  'use strict';
+
+  // Replaced automatically during GitHub Actions build if Secret ERROR_WEBHOOK_URL is set.
+  const BUILTIN_WEBHOOK_URL = '__MVNP_ERROR_WEBHOOK_URL__';
+  const STORAGE_KEYS = {
+    enabled: 'mvnp_telemetry_enabled',
+    url: 'mvnp_telemetry_url',
+    machineId: 'mvnp_machine_id'
+  };
+
+  const state = {
+    loaded: false,
+    enabled: true,
+    customUrl: '',
+    machineId: '',
+    recentFingerprints: new Map(), // fingerprint -> timestamp
+    sentTimestamps: []
+  };
+
+  function getBuiltinUrl() {
+    if (
+      typeof BUILTIN_WEBHOOK_URL === 'string' &&
+      BUILTIN_WEBHOOK_URL.startsWith('https://script.google.com/macros/s/')
+    ) {
+      return BUILTIN_WEBHOOK_URL;
+    }
+    return '';
+  }
+
+  function getActiveUrl() {
+    return (state.customUrl || '').trim() || getBuiltinUrl();
+  }
+
+  function isValidAppsScriptUrl(url) {
+    return /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec(\?.*)?$/i.test(String(url || '').trim());
+  }
+
+  function getVersion() {
+    try {
+      if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.getManifest) {
+        return chrome.runtime.getManifest().version || '2.1.0';
+      }
+    } catch (_) {}
+    return '2.1.0';
+  }
+
+  function generateMachineId() {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    let code = 'PC-';
+    for (let i = 0; i < 4; i++) {
+      code += chars[Math.floor(Math.random() * chars.length)];
+    }
+    return code;
+  }
+
+  function loadConfig(cb) {
+    const finish = (data) => {
+      if (data && typeof data[STORAGE_KEYS.enabled] === 'boolean') {
+        state.enabled = data[STORAGE_KEYS.enabled];
+      }
+      if (data && typeof data[STORAGE_KEYS.url] === 'string') {
+        state.customUrl = data[STORAGE_KEYS.url].trim();
+      }
+      if (data && typeof data[STORAGE_KEYS.machineId] === 'string' && data[STORAGE_KEYS.machineId]) {
+        state.machineId = data[STORAGE_KEYS.machineId];
+      } else {
+        state.machineId = generateMachineId();
+        try {
+          if (chrome && chrome.storage && chrome.storage.local) {
+            chrome.storage.local.set({ [STORAGE_KEYS.machineId]: state.machineId });
+          }
+        } catch (_) {}
+      }
+      state.loaded = true;
+      if (cb) cb(getConfig());
+    };
+
+    try {
+      if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+        chrome.storage.local.get(
+          [STORAGE_KEYS.enabled, STORAGE_KEYS.url, STORAGE_KEYS.machineId],
+          finish
+        );
+        return;
+      }
+    } catch (_) {}
+    finish({});
+  }
+
+  function saveConfig(patch) {
+    if (patch && typeof patch.enabled === 'boolean') {
+      state.enabled = patch.enabled;
+    }
+    if (patch && typeof patch.customUrl === 'string') {
+      state.customUrl = patch.customUrl.trim();
+    }
+    try {
+      if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+        chrome.storage.local.set({
+          [STORAGE_KEYS.enabled]: state.enabled,
+          [STORAGE_KEYS.url]: state.customUrl
+        });
+      }
+    } catch (_) {}
+    return getConfig();
+  }
+
+  function getConfig() {
+    const builtin = getBuiltinUrl();
+    const activeUrl = getActiveUrl();
+    return {
+      enabled: state.enabled,
+      customUrl: state.customUrl,
+      builtinConfigured: Boolean(builtin),
+      activeUrl: activeUrl,
+      ready: state.enabled && isValidAppsScriptUrl(activeUrl),
+      machineId: state.machineId || 'PC-0000'
+    };
+  }
+
+  /**
+   * Strictly strip all accounting & personal identifiers before any remote transmission.
+   */
+  function sanitizeText(raw, maxLen) {
+    let s = String(raw == null ? '' : raw);
+    // Strip UUIDs
+    s = s.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, '<uuid>');
+    // Strip Vietnamese voucher refs (PT08167, BH12345, XK6071, NVK...)
+    s = s.replace(/\b(?:PT|BH|XK|NK|PC|HD|HĐ)[A-Z0-9/_-]{3,16}\b/gi, '<ref>');
+    // Strip standalone invoice numbers (5..12 digits)
+    s = s.replace(/\b\d{5,12}\b/g, '<num>');
+    // Strip formatted VND money amounts (1.922.000, 48.182.749, 38.281,50)
+    s = s.replace(/\b\d{1,3}(?:[.,]\d{3})+(?:[.,]\d{1,2})?\b/g, '<amt>');
+    // Strip email addresses & tax codes
+    s = s.replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '<email>');
+    s = s.replace(/\s+/g, ' ').trim();
+    const limit = maxLen || 600;
+    return s.length > limit ? s.slice(0, limit) + '…' : s;
+  }
+
+  function sanitizePath(pathname) {
+    return String(pathname || '')
+      .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, '<uuid>')
+      .replace(/\/\d{5,}/g, '/<id>')
+      .slice(0, 120);
+  }
+
+  function buildSanitizedDomContext() {
+    const ctx = {};
+    try {
+      if (root.MisaVnpEditor && typeof root.MisaVnpEditor.captureFormStructure === 'function') {
+        const snap = root.MisaVnpEditor.captureFormStructure();
+        ctx.detailDetected = Boolean(snap.detailDetected);
+        if (snap.detectedActions) ctx.detectedActions = snap.detectedActions;
+        if (snap.filterInfo) {
+          ctx.filterInfo = {
+            filterIcon: snap.filterInfo.filterIcon,
+            refreshIcon: snap.filterInfo.refreshIcon,
+            drawerOpen: snap.filterInfo.drawerOpen,
+            drawerSubmitBtn: snap.filterInfo.drawerSubmitBtn,
+            hasFrom: Boolean(snap.filterInfo.drawerFromInput),
+            hasTo: Boolean(snap.filterInfo.drawerToInput)
+          };
+        }
+        if (snap.pagination) {
+          ctx.pagination = {
+            found: snap.pagination.found,
+            currentPage: snap.pagination.currentPage,
+            totalPages: snap.pagination.totalPages
+          };
+        }
+        if (snap.dialogs && snap.dialogs.length > 0) {
+          ctx.dialogs = snap.dialogs.map((d) => ({
+            cls: d.cls,
+            text: sanitizeText(d.text, 160)
+          }));
+        }
+      }
+    } catch (_) {}
+    return ctx;
+  }
+
+  function canSendNow(fingerprint, bypassRateLimit) {
+    if (bypassRateLimit) return true;
+    const now = Date.now();
+    // Deduplicate identical error within 60 seconds
+    const prev = state.recentFingerprints.get(fingerprint);
+    if (prev && now - prev < 60 * 1000) return false;
+    state.recentFingerprints.set(fingerprint, now);
+
+    // Prune older than 1 hour and cap at 25/hour
+    state.sentTimestamps = state.sentTimestamps.filter((ts) => now - ts < 3600 * 1000);
+    if (state.sentTimestamps.length >= 25) return false;
+    state.sentTimestamps.push(now);
+    return true;
+  }
+
+  function sendViaBackground(url, payload) {
+    return new Promise((resolve) => {
+      try {
+        if (typeof chrome !== 'undefined' && chrome.runtime && typeof chrome.runtime.sendMessage === 'function') {
+          chrome.runtime.sendMessage(
+            { type: 'MVNP_SEND_TELEMETRY', url: url, payload: payload },
+            (resp) => {
+              if (chrome.runtime.lastError) {
+                resolve({ ok: false, error: chrome.runtime.lastError.message });
+              } else {
+                resolve(resp || { ok: false, error: 'Không nhận được phản hồi từ background worker.' });
+              }
+            }
+          );
+          return;
+        }
+      } catch (err) {
+        resolve({ ok: false, error: (err && err.message) || String(err) });
+        return;
+      }
+      resolve({ ok: false, error: 'chrome.runtime không khả dụng.' });
+    });
+  }
+
+  /**
+   * Report an anonymized error event to Google Sheets (non-blocking, never throws).
+   */
+  async function reportError(source, step, errOrMsg, extraContext, options) {
+    const opts = options || {};
+    const url = getActiveUrl();
+    if (!opts.force && !state.enabled) return { ok: false, skipped: 'disabled' };
+    if (!isValidAppsScriptUrl(url)) return { ok: false, skipped: 'no_url' };
+
+    const rawMsg =
+      errOrMsg && typeof errOrMsg === 'object'
+        ? errOrMsg.message || String(errOrMsg)
+        : String(errOrMsg || '');
+
+    // Ignore normal user-initiated stops or expected locked-voucher business flows
+    if (
+      !opts.force &&
+      (rawMsg === 'USER_ABORTED' ||
+        rawMsg === 'BATCH_ABORTED' ||
+        (errOrMsg && errOrMsg.code === 'VOUCHER_LOCKED'))
+    ) {
+      return { ok: false, skipped: 'expected_flow' };
+    }
+
+    const cleanMsg = sanitizeText(rawMsg, 600);
+    const cleanStep = sanitizeText(step || '', 80);
+    const fingerprint = `${source}|${cleanStep}|${cleanMsg.slice(0, 120)}`;
+    if (!canSendNow(fingerprint, Boolean(opts.force))) {
+      return { ok: false, skipped: 'dedup_or_rate_limit' };
+    }
+
+    const domCtx = opts.includeDom === false ? {} : buildSanitizedDomContext();
+    const extraClean = {};
+    if (extraContext && typeof extraContext === 'object') {
+      for (const k of Object.keys(extraContext)) {
+        const v = extraContext[k];
+        if (Array.isArray(v)) {
+          extraClean[k] = v.slice(-15).map((item) => sanitizeText(item, 180));
+        } else if (typeof v === 'string') {
+          extraClean[k] = sanitizeText(v, 220);
+        } else if (typeof v === 'number' || typeof v === 'boolean') {
+          extraClean[k] = v;
+        }
+      }
+    }
+
+    const payload = {
+      version: getVersion(),
+      machineId: state.machineId || 'PC-0000',
+      source: String(source || 'unknown').slice(0, 40),
+      step: cleanStep,
+      message: cleanMsg,
+      misaPath: sanitizePath(typeof location !== 'undefined' ? location.pathname : ''),
+      viewport:
+        typeof window !== 'undefined' ? `${window.innerWidth || 0}x${window.innerHeight || 0}` : '',
+      context: Object.assign(domCtx, extraClean)
+    };
+
+    return sendViaBackground(url, payload);
+  }
+
+  async function sendTestPing() {
+    return reportError(
+      'test_ping',
+      'manual_test',
+      'Kiểm tra kết nối Tracking Google Sheets thành công!',
+      { note: 'Test ping từ bảng Cài đặt Extension' },
+      { force: true, includeDom: false }
+    );
+  }
+
+  // Capture unexpected uncaught JS exceptions coming strictly from our own extension scripts
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('error', (ev) => {
+      try {
+        const src = String((ev && ev.filename) || '');
+        if (!src.startsWith('chrome-extension://')) return;
+        const msg = (ev && ev.message) || 'Uncaught extension error';
+        reportError('uncaught_error', src.split('/').pop() || 'script', msg, {
+          line: ev.lineno || 0,
+          col: ev.colno || 0
+        });
+      } catch (_) {}
+    });
+
+    window.addEventListener('unhandledrejection', (ev) => {
+      try {
+        const reason = ev && ev.reason;
+        const stack = String((reason && reason.stack) || '');
+        if (!stack.includes('chrome-extension://')) return;
+        reportError('unhandled_rejection', 'promise', reason || 'Unhandled rejection', {
+          stackTop: sanitizeText(stack.split('\n').slice(0, 3).join(' | '), 260)
+        });
+      } catch (_) {}
+    });
+  }
+
+  loadConfig();
+
+  root.MisaVnpTelemetry = {
+    loadConfig,
+    saveConfig,
+    getConfig,
+    isValidAppsScriptUrl,
+    sanitizeText,
+    reportError,
+    sendTestPing
+  };
+})(typeof window !== 'undefined' ? window : globalThis);

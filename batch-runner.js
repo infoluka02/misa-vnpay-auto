@@ -485,6 +485,14 @@
           const errMsg = (err && err.message) || String(err);
           log(`❌ Lỗi ngày ${item.dateKey}: ${errMsg} → Ghi báo cáo & chuyển sang ngày tiếp theo.`);
 
+          if (root.MisaVnpTelemetry && typeof root.MisaVnpTelemetry.reportError === 'function') {
+            root.MisaVnpTelemetry.reportError('batch_day_error', 'run_day', err, {
+              dayIndex: i + 1,
+              totalDays: dayItems.length,
+              checkOnly: Boolean(opts.checkOnly)
+            });
+          }
+
           const errSummary = {
             dateKey: item.dateKey,
             target: item.target,

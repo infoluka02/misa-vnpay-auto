@@ -13,6 +13,7 @@
   const recorder = window.MisaVnpRecorder;
   const xlsx = window.MisaVnpXlsx;
   const batch = window.MisaVnpBatch;
+  const telemetry = window.MisaVnpTelemetry;
 
   const ACTIVE_TARGETS_KEY = 'mvnp_active_targets_v1';
   const DATE_PLANS_KEY = 'mvnp_date_plans_v1';
@@ -25,7 +26,7 @@
       chrome.runtime &&
       typeof chrome.runtime.getManifest === 'function' &&
       chrome.runtime.getManifest().version) ||
-    '2.0.3';
+    '2.1.0';
 
   const vKey = (v) => (reader && typeof reader.getVoucherKey === 'function' ? reader.getVoucherKey(v) : '');
   const vLabel = (v) =>
@@ -150,6 +151,51 @@
       <button type="button" id="mvnp-tab-batch" class="mvnp-mode-tab">📋 Theo danh sách</button>
     </div>
 
+    <div class="mvnp-shared-drawers">
+      <div class="mvnp-settings-drawer" id="mvnp-settings-drawer">
+        <div class="mvnp-row" style="justify-content:space-between;width:100%;">
+          <label style="display:flex;align-items:center;gap:5px;">
+            Tối đa ô:
+            <input id="mvnp-max-changes" class="mvnp-input-small" type="number" min="1" max="20" value="10" />
+          </label>
+          <label style="display:flex;align-items:center;gap:5px;">
+            TK công nợ:
+            <input id="mvnp-debt-acc" class="mvnp-input-small" type="text" value="1388" />
+          </label>
+        </div>
+        <div class="mvnp-tel-box">
+          <div class="mvnp-row" style="justify-content:space-between;align-items:center;">
+            <label class="mvnp-checkbox-row" style="font-size:11px;font-weight:700;color:#0f172a;">
+              <input id="mvnp-tel-enabled" type="checkbox" checked />
+              <span>📡 Tự gửi lỗi ẩn danh (Google Sheets)</span>
+            </label>
+            <span id="mvnp-tel-machine" style="font-size:10px;color:#64748b;font-family:monospace;"></span>
+          </div>
+          <div class="mvnp-row" style="gap:4px;">
+            <input
+              id="mvnp-tel-url"
+              class="mvnp-input"
+              type="text"
+              placeholder="Dán link Apps Script (/exec)..."
+              style="font-size:11px;padding:4px 7px;"
+              autocomplete="off"
+            />
+            <button id="mvnp-tel-save" class="mvnp-btn mvnp-btn-primary mvnp-btn-xs" type="button">Lưu</button>
+            <button id="mvnp-tel-test" class="mvnp-btn mvnp-btn-secondary mvnp-btn-xs" type="button" title="Gửi 1 dòng thử lên Google Sheets">🧪 Test</button>
+          </div>
+          <div class="mvnp-row" style="justify-content:space-between;align-items:center;gap:4px;">
+            <span id="mvnp-tel-msg" style="font-size:10.5px;color:#475569;"></span>
+            <button id="mvnp-tel-send-now" class="mvnp-btn mvnp-btn-secondary mvnp-btn-xs" type="button" title="Chủ động gửi Log + DOM ẩn danh hiện tại lên Google Sheets">
+              🐛 Gửi log ngay
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div class="mvnp-history-drawer" id="mvnp-history-drawer"></div>
+      <div id="mvnp-update-box" style="display:none;"></div>
+    </div>
+
     <div class="mvnp-top-section" id="mvnp-single-top">
       <div class="mvnp-row">
         <input
@@ -163,19 +209,6 @@
         <button id="mvnp-btn-solve" class="mvnp-btn mvnp-btn-primary" type="button">Tìm ngay</button>
       </div>
 
-      <div class="mvnp-settings-drawer" id="mvnp-settings-drawer">
-        <label style="display:flex;align-items:center;gap:5px;">
-          Tối đa ô:
-          <input id="mvnp-max-changes" class="mvnp-input-small" type="number" min="1" max="20" value="10" />
-        </label>
-        <label style="display:flex;align-items:center;gap:5px;">
-          TK công nợ:
-          <input id="mvnp-debt-acc" class="mvnp-input-small" type="text" value="1388" />
-        </label>
-      </div>
-
-      <div class="mvnp-history-drawer" id="mvnp-history-drawer"></div>
-      <div id="mvnp-update-box" style="display:none;"></div>
       <div id="mvnp-pinned-box" style="display:none;"></div>
       <div id="mvnp-locked-box" style="display:none;"></div>
       <div id="mvnp-status-box"></div>
@@ -1693,6 +1726,12 @@
         return;
       } else {
         setStatus('err', `❌ Dừng vì gặp lỗi: ${esc(res.error)}`);
+        if (telemetry && typeof telemetry.reportError === 'function') {
+          telemetry.reportError('single_edit_error', opts.fromResume ? 'resume' : 'edit', res.error, {
+            autoSave: Boolean(opts.autoSave),
+            recentLogs: state.logs.slice(-10)
+          });
+        }
       }
     } finally {
       updateRunningUi(false);
@@ -1801,6 +1840,9 @@
       );
     } catch (err) {
       setStatus('err', `Lỗi đọc/đối chiếu: ${esc(err.message || err)}`);
+      if (telemetry && typeof telemetry.reportError === 'function') {
+        telemetry.reportError('single_solve_error', 'read_or_solve', err);
+      }
     } finally {
       elBtnSolve.disabled = false;
     }
@@ -2598,9 +2640,115 @@
       }
     } catch (err) {
       setBatchStatus('err', `❌ Lỗi chạy danh sách: ${esc((err && err.message) || err)}`);
+      if (telemetry && typeof telemetry.reportError === 'function') {
+        telemetry.reportError('batch_fatal_error', 'run_batch', err, {
+          recentLogs: state.logs.slice(-10)
+        });
+      }
     } finally {
       setBatchRunningUi(false);
       renderBatchList();
     }
   });
+  // =========================================================================
+  // Anonymized Error Tracking Settings UI (Google Sheets via Apps Script)
+  // =========================================================================
+  const elTelEnabled = panel.querySelector('#mvnp-tel-enabled');
+  const elTelMachine = panel.querySelector('#mvnp-tel-machine');
+  const elTelUrl = panel.querySelector('#mvnp-tel-url');
+  const elTelSave = panel.querySelector('#mvnp-tel-save');
+  const elTelTest = panel.querySelector('#mvnp-tel-test');
+  const elTelSendNow = panel.querySelector('#mvnp-tel-send-now');
+  const elTelMsg = panel.querySelector('#mvnp-tel-msg');
+
+  function syncTelemetryUi(cfg) {
+    if (!cfg) return;
+    elTelEnabled.checked = Boolean(cfg.enabled);
+    elTelMachine.textContent = cfg.machineId || '';
+    if (!elTelUrl.matches(':focus')) {
+      elTelUrl.value = cfg.customUrl || '';
+    }
+    if (cfg.builtinConfigured && !cfg.customUrl) {
+      elTelUrl.placeholder = 'Đã gắn sẵn link mặc định (để trống để dùng)';
+    }
+    if (!cfg.enabled) {
+      elTelMsg.textContent = 'Đang tắt gửi lỗi tự động.';
+      elTelMsg.style.color = '#64748b';
+    } else if (cfg.ready) {
+      elTelMsg.textContent = cfg.builtinConfigured && !cfg.customUrl
+        ? '✅ Đang bật (dùng link gắn sẵn).'
+        : '✅ Đang bật (sẵn sàng gửi lỗi ẩn danh).';
+      elTelMsg.style.color = '#15803d';
+    } else {
+      elTelMsg.textContent = 'Chưa dán link Apps Script (/exec).';
+      elTelMsg.style.color = '#b45309';
+    }
+  }
+
+  if (telemetry) {
+    telemetry.loadConfig(syncTelemetryUi);
+
+    elTelEnabled.addEventListener('change', () => {
+      const cfg = telemetry.saveConfig({ enabled: Boolean(elTelEnabled.checked) });
+      syncTelemetryUi(cfg);
+    });
+
+    elTelSave.addEventListener('click', () => {
+      const url = (elTelUrl.value || '').trim();
+      if (url && !telemetry.isValidAppsScriptUrl(url)) {
+        elTelMsg.textContent = '❌ Link phải có dạng https://script.google.com/macros/s/.../exec';
+        elTelMsg.style.color = '#b91c1c';
+        return;
+      }
+      const cfg = telemetry.saveConfig({ customUrl: url, enabled: Boolean(elTelEnabled.checked) });
+      syncTelemetryUi(cfg);
+      elTelMsg.textContent = url ? '✅ Đã lưu link tracking!' : '✅ Đã xóa link riêng.';
+      elTelMsg.style.color = '#15803d';
+    });
+
+    elTelTest.addEventListener('click', async () => {
+      const url = (elTelUrl.value || '').trim();
+      if (url) {
+        if (!telemetry.isValidAppsScriptUrl(url)) {
+          elTelMsg.textContent = '❌ Link không hợp lệ (/exec).';
+          elTelMsg.style.color = '#b91c1c';
+          return;
+        }
+        telemetry.saveConfig({ customUrl: url });
+      }
+      elTelTest.disabled = true;
+      elTelMsg.textContent = '⏳ Đang gửi thử lên Google Sheets...';
+      elTelMsg.style.color = '#0369a1';
+      const res = await telemetry.sendTestPing();
+      elTelTest.disabled = false;
+      if (res && res.ok) {
+        elTelMsg.textContent = `✅ Thành công! Đã ghi dòng #${res.row || '?'} vào Google Sheets.`;
+        elTelMsg.style.color = '#15803d';
+      } else {
+        elTelMsg.textContent = `❌ Thất bại: ${(res && (res.error || res.skipped)) || 'Kiểm tra link/quyền Bất kỳ ai'}`;
+        elTelMsg.style.color = '#b91c1c';
+      }
+    });
+
+    elTelSendNow.addEventListener('click', async () => {
+      elTelSendNow.disabled = true;
+      elTelMsg.textContent = '⏳ Đang gửi Log + DOM ẩn danh...';
+      elTelMsg.style.color = '#0369a1';
+      const res = await telemetry.reportError(
+        'manual_report',
+        batchState.mode === 'batch' ? 'batch_tab' : 'single_tab',
+        'Người dùng chủ động gửi Log + DOM để kiểm tra',
+        { recentLogs: state.logs.slice(-15) },
+        { force: true, includeDom: true }
+      );
+      elTelSendNow.disabled = false;
+      if (res && res.ok) {
+        elTelMsg.textContent = `✅ Đã gửi báo lỗi ẩn danh (dòng #${res.row || '?'})!`;
+        elTelMsg.style.color = '#15803d';
+      } else {
+        elTelMsg.textContent = `❌ Chưa gửi được: ${(res && (res.error || res.skipped)) || 'Chưa cấu hình link'}`;
+        elTelMsg.style.color = '#b91c1c';
+      }
+    });
+  }
 })();

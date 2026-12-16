@@ -1,15 +1,20 @@
 {
   "manifest_version": 3,
   "name": "MISA VNPay Auto - Đối chiếu & Sửa phiếu",
-  "version": "2.0.3",
+  "version": "2.1.0",
   "description": "Tự động đối chiếu tổng tiền VNPay với trạng thái thanh toán trên MISA AMIS và hỗ trợ tự động sửa phiếu (TK công nợ 1388).",
   "update_url": "https://infoluka02.github.io/misa-vnpay-auto/updates.xml",
+  "background": {
+    "service_worker": "background.js"
+  },
   "permissions": [
     "storage"
   ],
   "host_permissions": [
     "https://actapp.misa.vn/*",
-    "https://infoluka02.github.io/*"
+    "https://infoluka02.github.io/*",
+    "https://script.google.com/*",
+    "https://script.googleusercontent.com/*"
   ],
   "content_scripts": [
     {
@@ -31,6 +36,7 @@
       ],
       "js": [
         "solver.js",
+        "telemetry.js",
         "xlsx-lite.js",
         "misa-reader.js",
         "auto-editor.js",

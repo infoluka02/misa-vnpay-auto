@@ -23,8 +23,10 @@ const BASE_URL = (process.env.PAGES_BASE_URL || 'https://infoluka02.github.io/mi
 
 const EXTENSION_FILES = [
   'manifest.json',
+  'background.js',
   'page-hook.js',
   'solver.js',
+  'telemetry.js',
   'xlsx-lite.js',
   'misa-reader.js',
   'auto-editor.js',
@@ -231,12 +233,20 @@ function main() {
   const version = manifest.version;
   const releasedAt = new Date().toISOString();
 
+  const errorWebhookUrl = String(process.env.ERROR_WEBHOOK_URL || '').trim();
+  const hasWebhook = /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec/i.test(errorWebhookUrl);
+
   const entries = EXTENSION_FILES.map((file) => {
     const full = path.join(ROOT, file);
     if (!fs.existsSync(full)) {
       throw new Error(`Required extension file missing: ${file}`);
     }
-    return { name: file, data: fs.readFileSync(full) };
+    let data = fs.readFileSync(full);
+    if (file === 'telemetry.js' && hasWebhook) {
+      const injected = data.toString('utf8').replace('__MVNP_ERROR_WEBHOOK_URL__', errorWebhookUrl);
+      data = Buffer.from(injected, 'utf8');
+    }
+    return { name: file, data };
   });
 
   const zipBuffer = buildZip(entries);

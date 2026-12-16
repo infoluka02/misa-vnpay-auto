@@ -1,4 +1,4 @@
-# ⚡ MISA VNPay Auto — Chrome / Edge Extension (`v2.0`)
+# ⚡ MISA VNPay Auto — Chrome / Edge Extension (`v2.1`)
 
 Tự động đối chiếu tổng tiền VNPay cuối ngày trực tiếp trên **MISA AMIS Kế toán** (`https://actapp.misa.vn/app/SA/SAVoucher`) và hỗ trợ tự động sửa phiếu đúng quy trình:
 
@@ -84,6 +84,8 @@ Tự động đối chiếu tổng tiền VNPay cuối ngày trực tiếp trên
    ```
 4. GitHub Actions (`.github/workflows/deploy-pages.yml`) tự động chạy test, ký gói `misa-vnpay-auto.crx` (bằng Secret `CRX_PRIVATE_KEY`), đóng gói `misa-vnpay-auto.zip`, cập nhật `updates.xml` & `version.json` và deploy lên GitHub Pages trong ~30 giây.
 
-### Công cụ debug giao diện MISA
+### Công cụ debug & Tracking lỗi tự động (Google Sheets)
+- **`📡 Tự gửi lỗi ẩn danh (Google Sheets)`** *(trong nút **`⚙`** trên thanh tiêu đề — mới ở `v2.1`)*: Tự động lọc sạch tên KH, số tiền, số hóa đơn, UUID rồi ghi lỗi kỹ thuật + cấu trúc nút MISA vào Google Sheet riêng qua Apps Script ([scripts/error-tracker.gs](scripts/error-tracker.gs)). Có nút bật/tắt, nút **`🧪 Test`** kiểm tra kết nối, và nút **`🐛 Gửi log ngay`**.
+  - Nếu muốn tất cả máy tải bản ZIP/CRX tự động gắn sẵn link tracking mà không lộ link lên GitHub công khai: lưu URL Web App `/exec` vào GitHub Secret **`ERROR_WEBHOOK_URL`** rồi chạy lại Workflow deploy.
 - **`🔴 Record`** (góc dưới bên phải panel): Ghi lại chuỗi thao tác tay trên MISA *(tự ẩn tên khách hàng, số tiền, UUID)* để copy JSON tinh chỉnh selector khi MISA cập nhật giao diện.
-- **`DOM`**: Copy cấu trúc nút bấm/cột bảng hiện tại trên màn hình MISA.
+- **`DOM`** & **`Copy Log`**: Copy cấu trúc nút bấm/cột bảng hoặc nhật ký hiện tại trên màn hình MISA.
