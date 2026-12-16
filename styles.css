@@ -982,3 +982,26 @@ tr.mvnp-hl-focus td {
   flex-direction: column;
   gap: 4px;
 }
+
+.mvnp-batch-live-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  background: #eff6ff;
+  border: 1.5px solid #2563eb;
+  border-radius: 8px;
+  padding: 6px 8px;
+  font-size: 11px;
+}
+
+.mvnp-tag-running {
+  background: #1d4ed8;
+  color: #ffffff;
+  border: 1px solid #1e40af;
+}
+
+.mvnp-item.running {
+  box-shadow: 0 0 0 2.5px #2563eb !important;
+  opacity: 1 !important;
+}

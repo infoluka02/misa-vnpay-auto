@@ -1272,16 +1272,26 @@
       );
     }
 
-    await waitNoLoading(6000);
-    // Wait until bottom toolbar action buttons finish rendering
+    await waitNoLoading(10000);
+    // Wait until bottom toolbar action buttons AND voucher header data finish hydrating
     await waitFor(
       () =>
         findButtonByText(detail, ['bỏ ghi', 'ghi sổ', 'sửa', 'cất', 'cất và đóng'], false, ['sửa nhanh']),
-      5000,
+      8000,
       150
     );
-    await sleep(250);
+    await waitFor(() => Boolean(getCurrentlyOpenRefNo()), 4000, 150);
+    await waitNoLoading(6000);
+    await sleep(320);
     return detail;
+  }
+
+  function isLoadingOverlayVisible() {
+    return Array.from(
+      document.querySelectorAll(
+        '.ms-loading, .loading-svg, .v-overlay--active, .ms-spinner, [class*="loading-mask"]'
+      )
+    ).some(isVisible);
   }
 
   /**
@@ -1327,15 +1337,22 @@
       log('Kiểm tra: Phiếu đang Đã ghi sổ → bấm "Bỏ ghi" trước khi sửa...');
       fireClick(unpostBtn);
 
-      // Wait for EITHER the VAT confirmation dialog ("Bạn có muốn bỏ ghi không?") OR unposting directly
-      const unpostDeadline = Date.now() + 9000;
+      // Wait for EITHER the VAT confirmation dialog ("Bạn có muốn bỏ ghi không?") OR unposting directly.
+      // Auto-retries clicking "Bỏ ghi" up to 3 times if MISA dropped the click while still hydrating!
+      let unpostDeadline = Date.now() + 18000;
+      let lastClickAt = Date.now();
+      let clickAttempts = 1;
       let unpostDone = false;
+      let confirmedDialog = false;
+
       while (Date.now() < unpostDeadline) {
         checkAbort();
-        await sleep(180);
+        await sleep(200);
 
         if (findMessageDialog()) {
           await handleKnownConfirmDialog(['unpost'], 'Bỏ ghi', log);
+          confirmedDialog = true;
+          unpostDeadline = Math.max(unpostDeadline, Date.now() + 14000);
           continue;
         }
 
@@ -1351,9 +1368,30 @@
           unpostDone = true;
           break;
         }
+
+        // If MISA is actively loading, keep extending deadline rather than timing out prematurely
+        if (isLoadingOverlayVisible()) {
+          unpostDeadline = Math.max(unpostDeadline, Date.now() + 8000);
+          continue;
+        }
+
+        // Retry clicking "Bỏ ghi" if no dialog & no loading appeared after 4.5s
+        if (
+          !confirmedDialog &&
+          stillUnpost &&
+          !isDisabled(stillUnpost) &&
+          clickAttempts < 3 &&
+          Date.now() - lastClickAt >= 4500
+        ) {
+          clickAttempts++;
+          lastClickAt = Date.now();
+          unpostDeadline = Math.max(unpostDeadline, Date.now() + 12000);
+          log(`Chưa thấy phản hồi sau lần bấm "Bỏ ghi" #${clickAttempts - 1} → tự bấm lại lần #${clickAttempts}...`);
+          fireFullPointerClick(stillUnpost);
+        }
       }
 
-      await waitNoLoading(6000);
+      await waitNoLoading(10000);
       if (findMessageDialog()) {
         await handleKnownConfirmDialog(['unpost'], 'sau khi Bỏ ghi', log);
       }
@@ -1361,7 +1399,7 @@
       if (!unpostDone) {
         const stillUnpost = findButtonByText(detail, ['bỏ ghi'], false);
         if (stillUnpost) {
-          throw new Error('Đã bấm "Bỏ ghi" nhưng phiếu chưa chuyển sang trạng thái Chưa ghi sổ.');
+          throw new Error('Đã bấm "Bỏ ghi" (3 lần) nhưng phiếu chưa chuyển sang trạng thái Chưa ghi sổ.');
         }
       }
 
@@ -1381,7 +1419,7 @@
         const b = findButtonByText(detail, ['sửa'], false, ['sửa nhanh']);
         return b && !isDisabled(b) ? b : null;
       },
-      5500,
+      7500,
       150
     );
 
@@ -1395,14 +1433,19 @@
     fireClick(editBtn);
 
     // Wait for EITHER the E-invoice confirmation dialog ("Bạn có muốn sửa không?") OR Edit mode ready
-    const editDeadline = Date.now() + 9000;
+    let editDeadline = Date.now() + 18000;
+    let lastEditClickAt = Date.now();
+    let editClickAttempts = 1;
+    let editDialogConfirmed = false;
     let ready = false;
     while (Date.now() < editDeadline) {
       checkAbort();
-      await sleep(180);
+      await sleep(200);
 
       if (findMessageDialog()) {
         await handleKnownConfirmDialog(['edit', 'unpost'], 'bấm Sửa', log);
+        editDialogConfirmed = true;
+        editDeadline = Math.max(editDeadline, Date.now() + 14000);
         continue;
       }
 
@@ -1410,11 +1453,27 @@
         ready = true;
         break;
       }
+
+      if (isLoadingOverlayVisible()) {
+        editDeadline = Math.max(editDeadline, Date.now() + 8000);
+        continue;
+      }
+
+      if (!editDialogConfirmed && editClickAttempts < 2 && Date.now() - lastEditClickAt >= 5000) {
+        const curEditBtn = findButtonByText(detail, ['sửa'], false, ['sửa nhanh']);
+        if (curEditBtn && !isDisabled(curEditBtn)) {
+          editClickAttempts++;
+          lastEditClickAt = Date.now();
+          editDeadline = Math.max(editDeadline, Date.now() + 12000);
+          log('Chưa thấy mở chế độ Sửa → tự bấm lại "Sửa"...');
+          fireFullPointerClick(curEditBtn);
+        }
+      }
     }
 
-    await waitNoLoading(6000);
+    await waitNoLoading(10000);
     if (!ready) {
-      ready = Boolean(await waitFor(() => isEditModeActive(detail), 3000, 150));
+      ready = Boolean(await waitFor(() => isEditModeActive(detail), 4000, 150));
     }
     if (!ready) {
       throw new Error('Đã bấm "Sửa" nhưng form chưa chuyển sang trạng thái cho phép chỉnh sửa.');
@@ -2048,7 +2107,7 @@
     fireClick(saveBtn);
 
     // Wait for save completion while auto-confirming MISA's OK/Đồng ý/Có notice dialogs
-    const saveDeadline = Date.now() + 11000;
+    let saveDeadline = Date.now() + 20000;
     let saveDialogCount = 0;
     while (Date.now() < saveDeadline) {
       checkAbort();
@@ -2060,6 +2119,12 @@
           throw new Error(`Gặp quá nhiều hộp thoại khi Cất phiếu ${refNo}. Đã dừng để bạn kiểm tra.`);
         }
         await handleKnownConfirmDialog(['save'], `Cất phiếu ${refNo}`, log);
+        saveDeadline = Math.max(saveDeadline, Date.now() + 16000);
+        continue;
+      }
+
+      if (isLoadingOverlayVisible()) {
+        saveDeadline = Math.max(saveDeadline, Date.now() + 10000);
         continue;
       }
 
@@ -2077,7 +2142,7 @@
       }
     }
 
-    await waitNoLoading(8000);
+    await waitNoLoading(12000);
     if (findMessageDialog()) {
       await handleKnownConfirmDialog(['save'], `sau khi Cất phiếu ${refNo}`, log);
     }
@@ -2107,6 +2172,7 @@
     abortFlag = false;
 
     const log = (callbacks && callbacks.onLog) || (() => {});
+    const onItemStart = (callbacks && callbacks.onItemStart) || (() => {});
     const onItemDone = (callbacks && callbacks.onItemDone) || (() => {});
 
     // Sort batch by pageNumber ascending to minimize MISA page switching; prioritize currently open invoice
@@ -2134,6 +2200,7 @@
         const label = reader.getVoucherDisplayLabel(item.voucher);
         const pInfo = item.voucher && item.voucher.pageNumber > 1 ? ` [Trang ${item.voucher.pageNumber}]` : '';
         log(`\n--- [${i + 1}/${orderedItems.length}] Xử lý ${label}${pInfo} (${item.shortLabel}) ---`);
+        onItemStart(key, i + 1, orderedItems.length, item);
         const res = await editSingleVoucher(item, options, log);
         if (res.saved) {
           completedKeys.push(key);

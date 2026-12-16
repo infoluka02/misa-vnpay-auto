@@ -70,7 +70,7 @@
     return false;
   }
 
-  async function processSingleDay(dayItem, opts, log, onProgressDetail) {
+  async function processSingleDay(dayItem, opts, log, onProgressDetail, onLiveDaySync, dayMeta) {
     const dateKey = dayItem.dateKey;
     const target = Number(dayItem.target) || 0;
     const tolerance = Math.max(0, Number(opts.tolerance) || 0);
@@ -80,9 +80,33 @@
 
     const dayDetailRows = [];
     const lockedNotes = [];
+    const lockedEntries = [];
     const excludedKeys = [];
     const editedSummaryParts = [];
+    const doneKeysSet = new Set();
     let editedCount = 0;
+
+    const emitLive = (patch) => {
+      if (!onLiveDaySync) return;
+      try {
+        onLiveDaySync(
+          Object.assign(
+            {
+              dateKey,
+              target,
+              dayIndex: (dayMeta && dayMeta.dayIndex) || 1,
+              totalDays: (dayMeta && dayMeta.totalDays) || 1,
+              doneKeys: Array.from(doneKeysSet),
+              lockedEntries: lockedEntries.slice(),
+              activeInvoiceKey: ''
+            },
+            patch || {}
+          )
+        );
+      } catch (_) {}
+    };
+
+    emitLive({ phase: 'filtering', stepLabel: `Đang mở Bộ lọc ngày ${dateKey}...` });
 
     // 0. Make sure no detail popup is still open from earlier
     const backOk = await ensureOnListViewSafe(log);
@@ -163,6 +187,19 @@
     // 3. Pre-check: Already within tolerance before editing!
     if (Math.abs(initialDiff) <= tolerance) {
       log(`✅ Ngày ${dateKey}: Đã khớp sẵn! Chưa TT = ${fmt(beforeUnpaid)}, Mục tiêu = ${fmt(target)} (lệch ${fmt(initialDiff)}).`);
+      const exactSolve = solver.solveReconciliation(vouchers, target, {
+        maxChanges: 1,
+        timeLimitMs: 300,
+        maxSolutions: 1,
+        tolerance: tolerance
+      });
+      emitLive({
+        phase: 'done_day',
+        stepLabel: `Đã khớp sẵn (${fmt(beforeUnpaid)})`,
+        vouchers,
+        readMeta: readRes,
+        solveRes: exactSolve
+      });
       return {
         summary: {
           dateKey,
@@ -222,9 +259,21 @@
       const sol = solveRes.solutions[0];
       const absPlanDiff = Math.abs(sol.diff);
 
+      // Mirror solved day live into Tab "1 ngày" so user sees every invoice card, summary & locked chips!
+      emitLive({
+        phase: absPlanDiff <= tolerance && !checkOnly && sol.changes.length > 0 ? 'editing' : 'solved',
+        stepLabel:
+          absPlanDiff > tolerance
+            ? `Lệch ${fmt(sol.diff)}đ (> ngưỡng ${fmt(tolerance)}đ)`
+            : `Tìm thấy ${sol.changes.length} HĐ cần sửa (lệch ${fmt(sol.diff)}đ)`,
+        vouchers: currentVouchers,
+        readMeta: readRes,
+        solveRes: solveRes
+      });
+
       // Highlight solution live on MISA table so user can watch progress visually!
       if (reader.setHighlightsFromSolution) {
-        reader.setHighlightsFromSolution(sol, new Set(), new Set(excludedKeys));
+        reader.setHighlightsFromSolution(sol, doneKeysSet, new Set(excludedKeys));
       }
 
       // Check tolerance gate
@@ -300,8 +349,19 @@
         },
         {
           onLog: log,
+          onItemStart: (key, idxNum, totalNum, chItem) => {
+            const lbl = reader.getVoucherDisplayLabel(chItem && chItem.voucher);
+            const stepMsg = `Đang sửa ${lbl} (${idxNum}/${totalNum})`;
+            if (onProgressDetail) onProgressDetail(`${stepMsg} — ${dateKey}`);
+            emitLive({
+              phase: 'editing',
+              stepLabel: stepMsg,
+              activeInvoiceKey: key
+            });
+          },
           onItemDone: (key, status) => {
             if (status === 'saved') {
+              doneKeysSet.add(key);
               const ch = changeByKey.get(key);
               if (ch) {
                 editedCount++;
@@ -317,6 +377,11 @@
                   result: 'Đã sửa & Ghi sổ'
                 });
               }
+              emitLive({
+                phase: 'editing',
+                stepLabel: `Đã xong ${doneKeysSet.size}/${sol.changes.length} HĐ`,
+                activeInvoiceKey: ''
+              });
             }
           }
         }
@@ -334,7 +399,19 @@
         if (lkKey && !excludedKeys.includes(lkKey)) {
           excludedKeys.push(lkKey);
           lockedNotes.push(`${lkLabel} (${lk.reason || 'Khóa'})`);
+          lockedEntries.push({
+            key: lkKey,
+            invNo: lk.invNo || '',
+            refNo: lk.refNo || '',
+            label: lkLabel,
+            reason: lk.reason || 'Đã có phát sinh <Thu tiền>'
+          });
         }
+        emitLive({
+          phase: 're_solving',
+          stepLabel: `🔒 Loại ${lkLabel} → đang tìm phương án thay thế...`,
+          activeInvoiceKey: ''
+        });
         log(`🔒 Ngày ${dateKey}: ${lkLabel} bị khóa (${lk.reason}) → tự loại và quét lại tìm phương án thay thế...`);
         await ensureOnListViewSafe(log);
         await reader.refreshVoucherList(log);
@@ -441,6 +518,7 @@
 
     const log = (callbacks && callbacks.onLog) || (() => {});
     const onDayUpdate = (callbacks && callbacks.onDayUpdate) || (() => {});
+    const onLiveDaySync = (callbacks && callbacks.onLiveDaySync) || null;
 
     const summaryRows = [];
     const detailRows = [];
@@ -462,9 +540,16 @@
         onDayUpdate(item.id, { status: 'running', progressText: 'Đang mở Bộ lọc...' });
 
         try {
-          const res = await processSingleDay(item, opts, log, (stepTxt) => {
-            onDayUpdate(item.id, { status: 'running', progressText: stepTxt });
-          });
+          const res = await processSingleDay(
+            item,
+            opts,
+            log,
+            (stepTxt) => {
+              onDayUpdate(item.id, { status: 'running', progressText: stepTxt });
+            },
+            onLiveDaySync,
+            { dayIndex: i + 1, totalDays: dayItems.length }
+          );
 
           summaryRows.push(res.summary);
           for (const d of res.details || []) detailRows.push(d);

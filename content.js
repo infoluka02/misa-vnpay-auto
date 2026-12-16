@@ -26,7 +26,7 @@
       chrome.runtime &&
       typeof chrome.runtime.getManifest === 'function' &&
       chrome.runtime.getManifest().version) ||
-    '2.1.1';
+    '2.2.0';
 
   const vKey = (v) => (reader && typeof reader.getVoucherKey === 'function' ? reader.getVoucherKey(v) : '');
   const vLabel = (v) =>
@@ -46,6 +46,8 @@
     datePlans: {}, // dateKey (e.g. "05/08/2026") -> saved reconciliation plan
     datePlansLoaded: false,
     activeDateKey: null,
+    activeRunningKey: '', // voucherKey currently being edited (for live card indicator)
+    batchLiveMeta: null, // { dateKey, dayIndex, totalDays, stepLabel } while batch runs
     usingSavedPlan: false,
     lastAutoPeekDate: null,
     resumeSignature: '',
@@ -197,6 +199,7 @@
     </div>
 
     <div class="mvnp-top-section" id="mvnp-single-top">
+      <div id="mvnp-batch-live-bar" style="display:none;"></div>
       <div class="mvnp-row">
         <input
           id="mvnp-target-input"
@@ -278,6 +281,10 @@
             <span>Chỉ đối chiếu (không sửa)</span>
           </label>
         </div>
+        <label class="mvnp-checkbox-row" style="font-size:11px;margin-top:2px;">
+          <input id="mvnp-batch-auto-view" type="checkbox" checked />
+          <span>👁 Tự mở tab <strong>1 ngày</strong> để xem &amp; theo dõi thao tác trực tiếp</span>
+        </label>
       </div>
 
       <div id="mvnp-batch-queue-wrap" style="display:none;flex-direction:column;gap:5px;">
@@ -392,6 +399,8 @@
   const elBatchDateOrder = panel.querySelector('#mvnp-batch-date-order');
   const elBatchTol = panel.querySelector('#mvnp-batch-tol');
   const elBatchCheckOnly = panel.querySelector('#mvnp-batch-check-only');
+  const elBatchAutoView = panel.querySelector('#mvnp-batch-auto-view');
+  const elBatchLiveBar = panel.querySelector('#mvnp-batch-live-bar');
   const elBatchQueueWrap = panel.querySelector('#mvnp-batch-queue-wrap');
   const elBatchCountLbl = panel.querySelector('#mvnp-batch-count-lbl');
   const elBatchSelPending = panel.querySelector('#mvnp-batch-sel-pending');
@@ -1472,17 +1481,18 @@
     // Change items list
     if (sol.changes.length === 0) {
       elList.innerHTML = '';
-      elMidSection.style.display = res.solutions.length > 1 ? 'flex' : 'none';
+      elMidSection.style.display = batchState.mode === 'batch' ? 'none' : res.solutions.length > 1 ? 'flex' : 'none';
       elAutoControls.style.display = 'none';
       syncDockVisibility();
       refreshResumeBanner(true);
       return;
     }
 
-    elMidSection.style.display = 'flex';
-    elAutoControls.style.display = 'flex';
+    elMidSection.style.display = batchState.mode === 'batch' ? 'none' : 'flex';
+    elAutoControls.style.display = batchState.mode === 'batch' ? 'none' : 'flex';
     syncDockVisibility();
     const debtAcc = elDebtAcc.value.trim() || '1388';
+    const isAnyRunning = editor.isRunning() || Boolean(batch && batch.isRunning());
 
     elList.innerHTML = `
       <div class="mvnp-list">
@@ -1493,14 +1503,16 @@
             const subRef = ch.voucher.invNo && ch.voucher.refNo ? ch.voucher.refNo : '';
             const isChecked = state.selectedRefs.has(key);
             const done = state.doneStatus.get(key);
+            const isNowRunning = Boolean(state.activeRunningKey && state.activeRunningKey === key);
             const dirClass =
               ch.direction === 'UNPAID_TO_PAID' ? 'dir-unpaid-to-paid' : 'dir-paid-to-unpaid';
             const tagHtml =
               ch.direction === 'UNPAID_TO_PAID'
                 ? '<span class="mvnp-tag mvnp-tag-pink">💵 Chưa TT → Đã TT (Tiền mặt)</span>'
                 : `<span class="mvnp-tag mvnp-tag-green">🔷 Đã TT → Chưa TT | TK ${esc(debtAcc)}</span>`;
-            const doneHtml =
-              done === 'saved'
+            const doneHtml = isNowRunning
+              ? '<span class="mvnp-tag mvnp-tag-running">🔄 Đang chạy...</span>'
+              : done === 'saved'
                 ? '<span class="mvnp-tag mvnp-tag-amber">✔ Đã xong</span>'
                 : done === 'filled'
                   ? '<span class="mvnp-tag mvnp-tag-amber">✎ Đã điền</span>'
@@ -1532,10 +1544,10 @@
               : '';
 
             return `
-              <div class="mvnp-item ${dirClass} ${done ? 'done' : ''}">
+              <div class="mvnp-item ${dirClass} ${done ? 'done' : ''} ${isNowRunning ? 'running' : ''}" data-item-key="${esc(key)}">
                 <div class="mvnp-item-top">
                   <label style="display:flex;align-items:center;gap:6px;cursor:pointer;flex-wrap:wrap;">
-                    <input type="checkbox" class="mvnp-item-cb" data-key="${esc(key)}" ${isChecked ? 'checked' : ''} />
+                    <input type="checkbox" class="mvnp-item-cb" data-key="${esc(key)}" ${isChecked ? 'checked' : ''} ${isAnyRunning ? 'disabled' : ''} />
                     <span class="mvnp-ref">${esc(mainLabel)}</span>
                     ${pageBadgeHtml}
                     ${subRef ? `<span style="font-size:11px;color:#64748b;">${esc(subRef)}</span>` : ''}
@@ -1552,14 +1564,15 @@
                       type="button"
                       class="mvnp-btn mvnp-btn-secondary mvnp-btn-xs mvnp-item-action-btn mvnp-btn-lock"
                       data-change-idx="${idx}"
+                      ${isAnyRunning ? 'disabled' : ''}
                       title="Loại ${esc(mainLabel)} (không thể sửa/bỏ ghi) và tìm phương án thay thế"
                     >
                       🔒
                     </button>
-                    <button type="button" class="mvnp-btn mvnp-btn-secondary mvnp-btn-xs mvnp-item-action-btn mvnp-btn-open" data-change-idx="${idx}">
+                    <button type="button" class="mvnp-btn mvnp-btn-secondary mvnp-btn-xs mvnp-item-action-btn mvnp-btn-open" data-change-idx="${idx}" ${isAnyRunning ? 'disabled' : ''}>
                       Mở
                     </button>
-                    <button type="button" class="mvnp-btn mvnp-btn-primary mvnp-btn-xs mvnp-item-action-btn mvnp-btn-edit-one" data-change-idx="${idx}">
+                    <button type="button" class="mvnp-btn mvnp-btn-primary mvnp-btn-xs mvnp-item-action-btn mvnp-btn-edit-one" data-change-idx="${idx}" ${isAnyRunning ? 'disabled' : ''}>
                       Tự sửa
                     </button>
                   </div>
@@ -1691,9 +1704,14 @@
     try {
       const res = await editor.runBatch(changeItems, opts, {
         onLog: addLog,
+        onItemStart: (voucherKey) => {
+          state.activeRunningKey = vKey(voucherKey);
+          renderResult();
+        },
         onItemDone: (voucherKey, status) => {
           const k = vKey(voucherKey);
           if (!k) return;
+          if (state.activeRunningKey === k) state.activeRunningKey = '';
           state.doneStatus.set(k, status);
           if (status === 'saved') {
             state.selectedRefs.delete(k);
@@ -1734,7 +1752,9 @@
         }
       }
     } finally {
+      state.activeRunningKey = '';
       updateRunningUi(false);
+      renderResult();
       refreshResumeBanner(true);
     }
   }
@@ -1969,6 +1989,7 @@
   });
 
   elBtnStop.addEventListener('click', () => {
+    if (batch && batch.isRunning()) batch.abort();
     editor.abort();
     addLog('Đang gửi lệnh dừng khẩn cấp...');
   });
@@ -2348,7 +2369,19 @@
                 <input type="checkbox" class="mvnp-batch-cb" data-idx="${idx}" ${item.selected ? 'checked' : ''} ${isRunningNow ? 'disabled' : ''} />
                 <span>${esc(item.dateKey)}</span>
               </label>
-              <span style="font-weight:700;color:#0f766e;">${esc(solver.formatMoneyVND(item.target))}</span>
+              <div class="mvnp-row" style="gap:4px;align-items:center;">
+                <span style="font-weight:700;color:#0f766e;">${esc(solver.formatMoneyVND(item.target))}</span>
+                <button
+                  type="button"
+                  class="mvnp-btn mvnp-btn-secondary mvnp-btn-xs mvnp-batch-inspect"
+                  data-idx="${idx}"
+                  ${isRunningNow ? 'disabled' : ''}
+                  title="Mở ngày ${esc(item.dateKey)} sang tab 1 ngày để xem, thêm/bớt hoặc sửa tay"
+                  style="padding:1px 5px;font-size:10.5px;"
+                >
+                  👁
+                </button>
+              </div>
             </div>
             <div class="mvnp-batch-row-sub">
               <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:210px;" title="${esc((item.result && item.result.note) || item.fileNote || '')}">${subLeft}</span>
@@ -2365,6 +2398,26 @@
         if (batchState.items[idx]) {
           batchState.items[idx].selected = cb.checked;
           updateBatchRunLabel();
+        }
+      });
+    });
+
+    elBatchList.querySelectorAll('.mvnp-batch-inspect').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const idx = Number(btn.getAttribute('data-idx'));
+        const item = batchState.items[idx];
+        if (!item || (batch && batch.isRunning()) || editor.isRunning()) return;
+        switchPanelTab('single');
+        elTarget.value = solver.formatMoneyVND(item.target);
+        setStatus('info', `⏳ Đang mở ngày <strong>${esc(item.dateKey)}</strong> sang tab 1 ngày...`);
+        try {
+          const peek = reader.peekVisibleTable ? reader.peekVisibleTable() : { ok: false };
+          if (!peek.ok || peek.dateKey !== item.dateKey) {
+            await reader.applyMisaDateFilter(item.dateKey, { allPaymentStatuses: true }, addLog);
+          }
+          await handleSolve(false);
+        } catch (err) {
+          setStatus('err', `❌ Không lọc được ngày ${esc(item.dateKey)}: ${esc((err && err.message) || err)}`);
         }
       });
     });
@@ -2529,6 +2582,101 @@
     renderBatchList();
   });
 
+  function renderBatchLiveBar() {
+    const meta = state.batchLiveMeta;
+    const isRunningBatch = Boolean(batch && batch.isRunning());
+    if (!meta || !isRunningBatch) {
+      elBatchLiveBar.style.display = 'none';
+      elBatchLiveBar.innerHTML = '';
+      return;
+    }
+    elBatchLiveBar.style.display = 'block';
+    elBatchLiveBar.innerHTML = `
+      <div class="mvnp-batch-live-bar">
+        <div style="min-width:0;flex:1;">
+          <div style="font-weight:700;color:#1e3a8a;">🔄 Đang chạy lô [${meta.dayIndex}/${meta.totalDays}: ${esc(meta.dateKey)}]</div>
+          <div style="font-size:10.5px;color:#1d4ed8;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(meta.stepLabel || '')}</div>
+        </div>
+        <div class="mvnp-row" style="gap:4px;flex-shrink:0;">
+          <button type="button" id="mvnp-live-to-batch" class="mvnp-btn mvnp-btn-secondary mvnp-btn-xs">📋 Lô</button>
+          <button type="button" id="mvnp-live-stop" class="mvnp-btn mvnp-btn-danger mvnp-btn-xs">🛑 Dừng</button>
+        </div>
+      </div>
+    `;
+    const btnBack = elBatchLiveBar.querySelector('#mvnp-live-to-batch');
+    if (btnBack) btnBack.addEventListener('click', () => switchPanelTab('batch'));
+    const btnStop = elBatchLiveBar.querySelector('#mvnp-live-stop');
+    if (btnStop) {
+      btnStop.addEventListener('click', () => {
+        if (batch && batch.isRunning()) batch.abort();
+        addLog('🛑 Dừng lô ngay từ tab 1 ngày — bạn có thể thêm/bớt/khóa phiếu trực tiếp tại đây!');
+      });
+    }
+  }
+
+  function applyBatchLiveSyncToSingleTab(sync) {
+    if (!sync) return;
+    state.batchLiveMeta = {
+      dateKey: sync.dateKey,
+      dayIndex: sync.dayIndex || 1,
+      totalDays: sync.totalDays || 1,
+      stepLabel: sync.stepLabel || ''
+    };
+    state.activeRunningKey = sync.activeInvoiceKey || '';
+
+    if (sync.dateKey) {
+      state.activeDateKey = sync.dateKey;
+      state.lastAutoPeekDate = sync.dateKey;
+    }
+    if (Number.isFinite(sync.target)) {
+      elTarget.value = solver.formatMoneyVND(sync.target);
+    }
+    if (Array.isArray(sync.vouchers)) {
+      state.vouchers = sync.vouchers;
+    }
+    if (sync.readMeta) {
+      state.readMeta = sync.readMeta;
+    }
+    if (Array.isArray(sync.lockedEntries)) {
+      state.lockedRefs.clear();
+      for (const lk of sync.lockedEntries) {
+        const entry = normalizeLockedEntry(lk, lk && lk.reason);
+        if (entry.key) state.lockedRefs.set(entry.key, entry);
+      }
+    }
+    if (sync.solveRes && sync.solveRes.ok) {
+      state.result = sync.solveRes;
+      state.solutionIndex = 0;
+      state.usingSavedPlan = false;
+      syncSelectionFromSolution();
+    }
+    if (Array.isArray(sync.doneKeys)) {
+      state.doneStatus.clear();
+      for (const dk of sync.doneKeys) {
+        state.doneStatus.set(dk, 'saved');
+        state.selectedRefs.delete(dk);
+      }
+    }
+
+    if (state.activeDateKey && state.result && state.result.ok) {
+      saveCurrentPlanForDate(state.activeDateKey);
+    }
+
+    // Auto-switch to "1 ngày" tab when batch starts editing a day if user kept auto-view checked
+    if (sync.phase === 'editing' && elBatchAutoView && elBatchAutoView.checked && batchState.mode !== 'single') {
+      switchPanelTab('single');
+    }
+
+    renderBatchLiveBar();
+    renderResult();
+
+    // Keep currently running invoice card visible inside tab "1 ngày"
+    if (state.activeRunningKey && batchState.mode === 'single') {
+      const card = elList.querySelector(`[data-item-key="${CSS.escape(state.activeRunningKey)}"]`);
+      if (card) card.scrollIntoView({ block: 'nearest' });
+    }
+  }
+
   function setBatchRunningUi(isRunning) {
     elBatchBtnUpload.disabled = isRunning;
     elBatchBtnPasteToggle.disabled = isRunning;
@@ -2543,7 +2691,17 @@
     elBatchSelPending.disabled = isRunning;
     elBatchSelAll.disabled = isRunning;
     elBatchSelNone.disabled = isRunning;
-    elTabSingle.disabled = isRunning;
+    // Keep Tab "1 ngày" UNLOCKED so user can watch live operations anytime!
+    elTabSingle.disabled = false;
+    elBtnSolve.disabled = isRunning;
+    elBtnRunAll.disabled = isRunning;
+    elBtnStop.disabled = !isRunning;
+    if (!isRunning) {
+      state.batchLiveMeta = null;
+      state.activeRunningKey = '';
+      renderBatchLiveBar();
+      renderResult();
+    }
   }
 
   elBatchBtnStop.addEventListener('click', () => {
@@ -2605,6 +2763,7 @@
         },
         {
           onLog: addLog,
+          onLiveDaySync: applyBatchLiveSyncToSingleTab,
           onDayUpdate: (itemId, patch) => {
             const target = batchState.items.find((x) => x.id === itemId);
             if (target) {
@@ -2619,6 +2778,12 @@
           }
         }
       );
+
+      // If user stopped midway while watching tab "1 ngày", KEEP them on tab "1 ngày" so they can tweak/lock/resume immediately!
+      // If batch ran to completion cleanly, return to tab "Theo danh sách" so they see the full multi-day summary & export button.
+      if (!res.aborted && batchState.mode === 'single') {
+        switchPanelTab('batch');
+      }
 
       if (res.summaryRows && res.summaryRows.length > 0) {
         saveLastBatchReport(res.summaryRows, res.detailRows);
