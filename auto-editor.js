@@ -108,11 +108,65 @@
 
   function fireClick(el) {
     if (!el) return;
-    el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
-    const opts = { bubbles: true, cancelable: true, view: window };
+    if (typeof el.scrollIntoView === 'function') {
+      el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+    }
+    const r = el.getBoundingClientRect();
+    const cx = Math.round(r.left + r.width / 2);
+    const cy = Math.round(r.top + r.height / 2);
+    const opts = { bubbles: true, cancelable: true, view: window, clientX: cx, clientY: cy, button: 0 };
     el.dispatchEvent(new MouseEvent('mousedown', opts));
     el.dispatchEvent(new MouseEvent('mouseup', opts));
-    el.click();
+    if (typeof el.click === 'function') {
+      el.click();
+    } else {
+      el.dispatchEvent(new MouseEvent('click', opts));
+    }
+  }
+
+  function fireFullPointerClick(el) {
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    const cx = Math.round(r.left + r.width / 2);
+    const cy = Math.round(r.top + r.height / 2);
+    const ptrOpts = {
+      bubbles: true,
+      cancelable: true,
+      composed: true,
+      view: window,
+      clientX: cx,
+      clientY: cy,
+      button: 0,
+      buttons: 1,
+      pointerId: 1,
+      pointerType: 'mouse',
+      isPrimary: true
+    };
+    const mouseOpts = {
+      bubbles: true,
+      cancelable: true,
+      composed: true,
+      view: window,
+      clientX: cx,
+      clientY: cy,
+      button: 0,
+      buttons: 1
+    };
+    if (typeof PointerEvent === 'function') {
+      el.dispatchEvent(new PointerEvent('pointerenter', ptrOpts));
+      el.dispatchEvent(new PointerEvent('pointerover', ptrOpts));
+      el.dispatchEvent(new PointerEvent('pointerdown', ptrOpts));
+    }
+    el.dispatchEvent(new MouseEvent('mousedown', mouseOpts));
+    if (typeof PointerEvent === 'function') {
+      el.dispatchEvent(new PointerEvent('pointerup', Object.assign({}, ptrOpts, { buttons: 0 })));
+    }
+    el.dispatchEvent(new MouseEvent('mouseup', Object.assign({}, mouseOpts, { buttons: 0 })));
+    if (typeof el.click === 'function') {
+      el.click();
+    } else {
+      el.dispatchEvent(new MouseEvent('click', Object.assign({}, mouseOpts, { buttons: 0 })));
+    }
   }
 
   function setNativeInputValue(input, value) {
@@ -607,157 +661,367 @@
   }
 
   /**
-   * Locate the close button ("Đóng" or top-right "✕" icon) on the MISA voucher detail header.
-   * Uses 3 layers: text button -> [class*="close"]/title -> geometric anchor right of "Hướng dẫn sử dụng".
+   * Detect the right boundary of MISA's voucher header (automatically handles BOTH layouts:
+   * with a right-side ~44px vertical app rail AND full-width without any right rail).
    */
-  function findCloseVoucherButton(detail) {
-    const textClose = findButtonByText(detail, ['đóng'], false);
-    if (textClose) return textClose;
-
+  function detectVoucherHeaderContext(detail) {
     const scope = detail || document;
     const vw = window.innerWidth || 1280;
-    // Exclude MISA's far-right vertical app rail (~44px wide)
-    const maxRightX = vw - 30;
+    const vh = window.innerHeight || 720;
 
-    // Pass 1: Semantic class/title/aria-label match in top-right header
-    const iconClose = Array.from(
-      scope.querySelectorAll(
-        '[title*="Đóng"], [title*="ESC"], [title*="esc"], [aria-label*="Close"], [aria-label*="Đóng"], [class*="close"]'
-      )
-    ).filter((el) => {
-      if (!isVisible(el)) return false;
+    // 1. Find the INNERMOST (smallest area) visible element for "Hướng dẫn sử dụng"
+    const helpMatches = Array.from(scope.querySelectorAll('span, a, button, div, label')).filter((el) => {
+      if (!isVisible(el) || el.children.length > 4) return false;
       const r = el.getBoundingClientRect();
+      if (r.top < -2 || r.top > 110 || r.width > 340) return false;
+      const t = norm(el.innerText || el.textContent);
+      return t === 'hướng dẫn sử dụng' || (t.startsWith('hướng dẫn sử dụng') && t.length <= 28);
+    });
+
+    helpMatches.sort((a, b) => {
+      const ra = a.getBoundingClientRect();
+      const rb = b.getBoundingClientRect();
+      return ra.width * ra.height - rb.width * rb.height;
+    });
+
+    const helpInner = helpMatches[0] || null;
+    let helpAnchor = helpInner;
+    // Expand to immediate dropdown button wrapper (<= 240px wide) so we skip its internal "?" and "⌄" icons
+    if (helpInner) {
+      let cur = helpInner.parentElement;
+      while (cur && cur !== document.body) {
+        const cr = cur.getBoundingClientRect();
+        if (cr.width <= 240 && cr.height <= 56 && norm(cur.innerText || cur.textContent).startsWith('hướng dẫn sử dụng')) {
+          helpAnchor = cur;
+          cur = cur.parentElement;
+        } else {
+          break;
+        }
+      }
+    }
+
+    // 2. Find the top voucher header bar container holding both left title & right toolbar icons
+    let headerBar = null;
+    if (helpAnchor) {
+      let cur = helpAnchor.parentElement;
+      while (cur && cur !== document.body) {
+        const cr = cur.getBoundingClientRect();
+        if (cr.top >= -4 && cr.top <= 24 && cr.height >= 28 && cr.height <= 110 && cr.width >= vw * 0.5) {
+          headerBar = cur;
+          break;
+        }
+        cur = cur.parentElement;
+      }
+    }
+
+    // 3. Determine right boundary excluding any external narrow tall vertical app rail on the far right
+    let maxRightX = vw + 2;
+    if (headerBar) {
+      maxRightX = Math.min(maxRightX, headerBar.getBoundingClientRect().right + 2);
+    } else {
+      const rails = Array.from(document.querySelectorAll('aside, nav, div')).filter((el) => {
+        if (!isVisible(el)) return false;
+        const r = el.getBoundingClientRect();
+        return r.right >= vw - 4 && r.width >= 28 && r.width <= 76 && r.height >= vh * 0.55;
+      });
+      if (rails.length > 0) {
+        rails.sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left);
+        maxRightX = rails[0].getBoundingClientRect().left + 2;
+      }
+    }
+
+    return {
+      scope: headerBar || scope,
+      headerBar: headerBar,
+      helpAnchor: helpAnchor,
+      helpRect: helpAnchor ? helpAnchor.getBoundingClientRect() : null,
+      maxRightX: maxRightX,
+      vw: vw
+    };
+  }
+
+  function getClassStr(el) {
+    if (!el) return '';
+    if (typeof el.className === 'string') return el.className;
+    if (el.getAttribute) return String(el.getAttribute('class') || '');
+    return '';
+  }
+
+  function isInsideToast(el) {
+    if (!el || !el.closest) return false;
+    return Boolean(
+      el.closest(
+        '.ms-toast, .toast, .v-snack, .el-notification, .notification, [role="alert"], [class*="toast"], [class*="snackbar"]'
+      )
+    );
+  }
+
+  function buildCloseClickChain(el) {
+    if (!el) return [];
+    const chain = [];
+    const pushUnique = (node) => {
+      if (!node || !isVisible(node)) return;
+      if (chain.includes(node)) return;
+      const r = node.getBoundingClientRect();
+      if (r.width > 80 || r.height > 70) return;
+      chain.push(node);
+    };
+
+    // 1. Closest button / clickable header wrapper
+    const clickableWrap = el.closest('button, [role="button"], .header-button, .ms-button, .button-close, .close-btn');
+    if (clickableWrap) pushUnique(clickableWrap);
+
+    // 2. The detected element itself
+    pushUnique(el);
+
+    // 3. Innermost visible icon child (mimics clicking center of icon so events bubble to Vue listener)
+    const innerIcon = el.querySelector('svg, i, [class*="mi-"], [class*="icon"], div, span');
+    if (innerIcon) pushUnique(innerIcon);
+
+    // 4. Direct parent wrapper (in case @click is bound one level up on tooltip/button div)
+    if (el.parentElement) pushUnique(el.parentElement);
+    if (el.parentElement && el.parentElement.parentElement) pushUnique(el.parentElement.parentElement);
+
+    return chain;
+  }
+
+  /**
+   * Locate the close button ("Đóng" or top-right "✕" icon) on the MISA voucher detail header.
+   * Returns { element, chain, method, meta } or null.
+   */
+  function findCloseVoucherCandidates(detail) {
+    const textClose = findButtonByText(detail, ['đóng'], false);
+    if (textClose && !isInsideToast(textClose)) {
+      return {
+        element: textClose,
+        chain: buildCloseClickChain(textClose),
+        method: 'text-button',
+        meta: {}
+      };
+    }
+
+    const ctx = detectVoucherHeaderContext(detail);
+    const { scope, helpRect, maxRightX, vw } = ctx;
+    const minLeftX = helpRect ? helpRect.right - 2 : vw * 0.65;
+    const helpMidY = helpRect ? (helpRect.top + helpRect.bottom) / 2 : 28;
+
+    // Pass 1: Case-insensitive semantic match in top-right header (strictly to the right of "Hướng dẫn sử dụng")
+    const allHeaderNodes = Array.from(scope.querySelectorAll('*'));
+    const semanticMatches = [];
+
+    for (const el of allHeaderNodes) {
+      if (!isVisible(el) || isInsideToast(el)) continue;
+      if (helpRect && ctx.helpAnchor && ctx.helpAnchor.contains(el)) continue;
+      const r = el.getBoundingClientRect();
+      if (r.top < -2 || r.top > 105) continue;
+      if (r.left < minLeftX || r.right > maxRightX) continue;
+      if (r.width < 8 || r.width > 64 || r.height < 8 || r.height > 64) continue;
+
+      const title = norm(el.getAttribute('title') || el.getAttribute('data-tooltip') || el.getAttribute('data-original-title') || '');
+      const aria = norm(el.getAttribute('aria-label') || '');
+      const cls = getClassStr(el).toLowerCase();
+      const txt = norm(el.innerText || el.textContent);
+
+      const isTitleClose =
+        title.includes('đóng') ||
+        title.includes('close') ||
+        title.includes('esc') ||
+        aria.includes('đóng') ||
+        aria.includes('close');
+      const isClassClose =
+        (cls.includes('close') && !cls.includes('disclose')) ||
+        cls.includes('mi-cancel') ||
+        cls.includes('icon-exit') ||
+        cls.includes('btn-exit');
+      const isTextClose = txt === '×' || txt === '✕' || txt === '✖' || txt === '⨯' || txt === 'x';
+
+      if (isTitleClose || isClassClose || isTextClose) {
+        semanticMatches.push({ el, rect: r, score: (isTitleClose ? 4 : 0) + (isClassClose ? 3 : 0) + (isTextClose ? 2 : 0) });
+      }
+    }
+
+    if (semanticMatches.length > 0) {
+      // Prefer right-most element (the actual top-right ✕), then highest semantic score
+      semanticMatches.sort((a, b) => {
+        const dx = b.rect.right - a.rect.right;
+        if (Math.abs(dx) > 12) return dx;
+        return b.score - a.score;
+      });
+      const best = semanticMatches[0].el;
+      return {
+        element: best,
+        chain: buildCloseClickChain(best),
+        method: 'semantic',
+        meta: { maxRightX: Math.round(maxRightX), headerFound: Boolean(ctx.headerBar), helpFound: Boolean(helpRect) }
+      };
+    }
+
+    // Pass 2: Geometric right-most icon cluster on the exact same row as "Hướng dẫn sử dụng"
+    // Layout on MISA SAVoucherDetail header: [? Hướng dẫn sử dụng ⌄] [⌨] [⚙] [✕]
+    const rowIcons = allHeaderNodes.filter((el) => {
+      if (!isVisible(el) || isInsideToast(el)) return false;
+      if (ctx.helpAnchor && (ctx.helpAnchor === el || ctx.helpAnchor.contains(el))) return false;
+      if (el.children.length > 4) return false;
+      const r = el.getBoundingClientRect();
+      if (r.width < 8 || r.width > 58 || r.height < 8 || r.height > 58) return false;
+      const midY = (r.top + r.bottom) / 2;
+      if (Math.abs(midY - helpMidY) > 28) return false;
+      if (r.left < minLeftX || r.right > maxRightX) return false;
+      const txt = norm(el.innerText || el.textContent);
+      if (txt.length > 2) return false;
+
+      const st = window.getComputedStyle(el);
+      const cls = getClassStr(el).toLowerCase();
+      const tag = String(el.tagName || '').toUpperCase();
       return (
-        r.top >= 0 &&
-        r.top < 105 &&
-        r.right > vw - 220 &&
-        r.right <= maxRightX &&
-        r.width >= 10 &&
-        r.width <= 56 &&
-        r.height >= 10 &&
-        r.height <= 56
+        st.cursor === 'pointer' ||
+        tag === 'BUTTON' ||
+        tag === 'SVG' ||
+        tag === 'I' ||
+        cls.includes('icon') ||
+        cls.includes('mi') ||
+        cls.includes('btn') ||
+        cls.includes('tool') ||
+        cls.includes('header')
       );
     });
 
-    if (iconClose.length > 0) {
-      iconClose.sort((a, b) => b.getBoundingClientRect().right - a.getBoundingClientRect().right);
-      const best = iconClose[0];
-      return best.closest('button, [role="button"], .header-button, .ms-button') || best;
-    }
-
-    // Pass 2: Geometric anchor — right-most small icon on the exact same header row as "Hướng dẫn sử dụng"
-    // Layout on MISA SAVoucherDetail header: [? Hướng dẫn sử dụng ⌄] [⌨] [⚙] [✕]
-    const helpEls = Array.from(scope.querySelectorAll('button, div, span, a')).filter((el) => {
-      if (!isVisible(el) || el.children.length > 3) return false;
-      const r = el.getBoundingClientRect();
-      if (r.top > 100) return false;
-      const t = norm(el.innerText || el.textContent);
-      return t === 'hướng dẫn sử dụng' || t.startsWith('hướng dẫn sử dụng');
-    });
-
-    if (helpEls.length > 0) {
-      const hr = helpEls[0].getBoundingClientRect();
-      const helpMidY = (hr.top + hr.bottom) / 2;
-
-      const rowIcons = Array.from(
-        scope.querySelectorAll('button, [role="button"], div, span, a, i, svg')
-      ).filter((el) => {
-        if (!isVisible(el) || el.children.length > 3) return false;
+    if (rowIcons.length > 0) {
+      // Cluster icons horizontally by center-X (within 18px) so [⌨], [⚙], [✕] are clean buckets
+      const clusters = [];
+      for (const el of rowIcons) {
         const r = el.getBoundingClientRect();
-        if (r.width < 12 || r.width > 52 || r.height < 12 || r.height > 52) return false;
-        const midY = (r.top + r.bottom) / 2;
-        if (Math.abs(midY - helpMidY) > 26) return false;
-        if (r.left < hr.right + 4 || r.right > maxRightX) return false;
-        const st = window.getComputedStyle(el);
-        const cls = String(el.className || '').toLowerCase();
-        return (
-          st.cursor === 'pointer' ||
-          el.tagName === 'BUTTON' ||
-          el.tagName === 'SVG' ||
-          el.tagName === 'I' ||
-          cls.includes('icon') ||
-          cls.includes('mi') ||
-          cls.includes('btn')
-        );
-      });
-
-      if (rowIcons.length > 0) {
-        // Deduplicate nested icon inside its clickable wrapper, then pick the right-most one (✕)
-        const lifted = rowIcons.map((el) => {
-          const p = el.parentElement;
-          if (p) {
-            const pr = p.getBoundingClientRect();
-            const pst = window.getComputedStyle(p);
-            if (pr.width <= 52 && pr.height <= 52 && (p.tagName === 'BUTTON' || pst.cursor === 'pointer')) {
-              return p;
-            }
-          }
-          return el;
-        });
-        const unique = Array.from(new Set(lifted)).filter(
-          (el) => !lifted.some((other) => other !== el && other.contains(el))
-        );
-        unique.sort((a, b) => b.getBoundingClientRect().right - a.getBoundingClientRect().right);
-        return unique[0];
+        const cx = (r.left + r.right) / 2;
+        let bucket = clusters.find((c) => Math.abs(c.cx - cx) <= 18);
+        if (!bucket) {
+          bucket = { cx: cx, maxRight: r.right, items: [] };
+          clusters.push(bucket);
+        }
+        bucket.items.push(el);
+        if (r.right > bucket.maxRight) bucket.maxRight = r.right;
       }
+
+      // Pick the RIGHT-MOST cluster (always the ✕ close icon!)
+      clusters.sort((a, b) => b.maxRight - a.maxRight);
+      const rightMost = clusters[0].items;
+      // Pick the clickable/outermost element inside this cluster (<= 58px)
+      rightMost.sort((a, b) => {
+        const ra = a.getBoundingClientRect();
+        const rb = b.getBoundingClientRect();
+        return rb.width * rb.height - ra.width * ra.height;
+      });
+      const best = rightMost[0];
+      const chain = [];
+      for (const node of buildCloseClickChain(best).concat(rightMost)) {
+        if (node && isVisible(node) && !chain.includes(node)) {
+          const r = node.getBoundingClientRect();
+          if (r.width <= 80 && r.height <= 70) chain.push(node);
+        }
+      }
+      return {
+        element: best,
+        chain: chain,
+        method: helpRect ? 'geometric-help-row' : 'geometric-top-right',
+        meta: {
+          clusters: clusters.length,
+          maxRightX: Math.round(maxRightX),
+          headerFound: Boolean(ctx.headerBar),
+          helpFound: Boolean(helpRect)
+        }
+      };
     }
 
     return null;
   }
 
+  function findCloseVoucherButton(detail) {
+    const found = findCloseVoucherCandidates(detail);
+    return found ? found.element : null;
+  }
+
   async function closeVoucherDetail(detail, log) {
-    const waitClosed = async (ms) => {
-      const closed = await waitFor(
-        () => !findVoucherDetailContainer() && Boolean(reader.findVoucherTable()),
-        ms,
-        150
-      );
-      if (closed) {
-        await waitNoLoading(5000);
-        await sleep(250);
-        return true;
-      }
-      return false;
+    // Helper: check if voucher detail is GONE; if gone, wait cleanly for list table reload
+    const waitDetailGone = async (ms) => {
+      const gone = await waitFor(() => !findVoucherDetailContainer(), ms, 120);
+      if (!gone) return false;
+      // Voucher IS closed! Now wait cleanly for MISA list table to finish loading
+      await waitFor(() => Boolean(reader.findVoucherTable()), 7000, 150);
+      await waitNoLoading(6000);
+      await sleep(250);
+      return true;
     };
 
-    const closeBtn = findCloseVoucherButton(detail);
-    if (closeBtn && isVisible(closeBtn)) {
-      if (log) log('Đóng chứng từ (bấm nút ✕ góc trên phải)...');
-      fireClick(closeBtn);
-      await sleep(300);
-
-      // Guard: if MISA asks "Dữ liệu đã thay đổi, bạn có muốn cất không?" DO NOT auto-dismiss!
+    const guardCloseDialog = () => {
       const dlg = findMessageDialog();
       if (dlg) {
         throw new Error(
           `MISA hiện hộp thoại khi đóng chứng từ: "${(dlg.innerText || '').trim().slice(0, 180)}". Đã dừng để bạn kiểm tra.`
         );
       }
+    };
 
-      if (await waitClosed(3500)) return true;
-
-      // Retry clicking immediate child icon or parent wrapper in case Vue listener is attached there
-      const altTarget = closeBtn.querySelector('i, svg, div, span') || closeBtn.parentElement;
-      if (altTarget && isVisible(altTarget)) {
-        fireClick(altTarget);
-        await sleep(300);
-        if (await waitClosed(2500)) return true;
+    // Layer 1: Locate top-right ✕ button (with full click-chain for Vue listeners)
+    const found = findCloseVoucherCandidates(detail);
+    if (found && found.chain && found.chain.length > 0) {
+      const r0 = found.element.getBoundingClientRect();
+      const clsPreview = getClassStr(found.element).trim().slice(0, 40);
+      if (log) {
+        log(
+          `Đóng chứng từ (bấm nút ✕ [${found.method}]: <${found.element.tagName}${clsPreview ? '.' + clsPreview.replace(/\s+/g, '.') : ''}> @ ${Math.round(r0.left)},${Math.round(r0.top)})...`
+        );
       }
+
+      for (let i = 0; i < Math.min(4, found.chain.length); i++) {
+        const target = found.chain[i];
+        if (!target || !isVisible(target)) continue;
+        fireFullPointerClick(target);
+        await sleep(280);
+        guardCloseDialog();
+        if (await waitDetailGone(i === 0 ? 2200 : 1400)) return true;
+      }
+    } else if (log) {
+      const ctx = detectVoucherHeaderContext(detail);
+      log(
+        `Chưa tìm thấy icon ✕ trên thanh tiêu đề (header=${Boolean(ctx.headerBar)}, help=${Boolean(ctx.helpRect)}, maxX=${Math.round(ctx.maxRightX)}) — thử phím ESC...`
+      );
     }
 
-    // Ultimate safe fallback: if still on /SAVoucherDetail in View mode (already saved), navigate back via Vue router history
+    // Layer 2: Synthetic ESC shortcut (MISA's "Đóng (ESC)" hotkey — safe because our abort handler requires e.isTrusted)
+    if (findVoucherDetailContainer() && !isEditModeActive(detail) && !findMessageDialog()) {
+      if (log) log('Thử gửi phím tắt ESC để đóng chứng từ MISA...');
+      const escTargets = [document.activeElement, detail, document.body, document, window].filter(Boolean);
+      const uniqueTargets = Array.from(new Set(escTargets));
+      for (const t of uniqueTargets) {
+        const evOpts = {
+          key: 'Escape',
+          code: 'Escape',
+          keyCode: 27,
+          which: 27,
+          bubbles: true,
+          cancelable: true
+        };
+        t.dispatchEvent(new KeyboardEvent('keydown', evOpts));
+        t.dispatchEvent(new KeyboardEvent('keyup', evOpts));
+      }
+      await sleep(300);
+      guardCloseDialog();
+      if (await waitDetailGone(2200)) return true;
+    }
+
+    // Layer 3: Safe Vue router history.back() when still in View mode on /SAVoucherDetail
     if (
       findVoucherDetailContainer() &&
       !isEditModeActive(detail) &&
       String(location.pathname || '').toLowerCase().includes('savoucherdetail')
     ) {
-      if (log) log('Chưa thấy đóng sau khi click ✕ → quay lại trang danh sách (history.back)...');
+      if (log) log('Thử quay lại trang danh sách (history.back)...');
       window.history.back();
       await sleep(350);
-      if (await waitClosed(4500)) return true;
+      guardCloseDialog();
+      if (await waitDetailGone(3500)) return true;
     }
 
-    if (log) log('⚠️ Không tự đóng được màn hình chứng từ — bạn bấm nút ✕ góc trên phải giúp nhé.');
+    if (log) log('⚠️ Không tự đóng được màn hình chứng từ — bạn bấm nút ✕ góc trên phải giúp nhé (và có thể bấm nút "DOM" gửi mình để gắn chuẩn 100%).');
     return false;
   }
 
@@ -1942,6 +2206,7 @@
       })
       .filter((b) => b.text || b.title);
 
+    const closeCandidate = detail ? findCloseVoucherCandidates(detail) : null;
     const detectedActions = detail
       ? {
           boGhi: Boolean(findButtonByText(detail, ['bỏ ghi'], false)),
@@ -1949,7 +2214,21 @@
           sua: Boolean(findButtonByText(detail, ['sửa'], false, ['sửa nhanh'])),
           cat: Boolean(findButtonByText(detail, ['cất'], false)),
           catVaDong: Boolean(findButtonByText(detail, ['cất và đóng'], false)),
-          closeBtn: Boolean(findCloseVoucherButton(detail)),
+          closeBtn: Boolean(closeCandidate && closeCandidate.element),
+          closeDebug: closeCandidate
+            ? {
+                method: closeCandidate.method,
+                tag: closeCandidate.element.tagName,
+                cls: getClassStr(closeCandidate.element).slice(0, 80),
+                title: (closeCandidate.element.getAttribute('title') || '').slice(0, 40),
+                rect: (() => {
+                  const r = closeCandidate.element.getBoundingClientRect();
+                  return `${Math.round(r.left)},${Math.round(r.top)},${Math.round(r.width)}x${Math.round(r.height)}`;
+                })(),
+                chainLen: closeCandidate.chain.length,
+                meta: closeCandidate.meta
+              }
+            : null,
           editModeActive: isEditModeActive(detail)
         }
       : null;
@@ -2049,6 +2328,7 @@
     getCurrentlyOpenIdentity: getCurrentlyOpenIdentity,
     getOpenVoucherPhase: getOpenVoucherPhase,
     findVoucherDetailContainer: findVoucherDetailContainer,
+    findCloseVoucherCandidates: findCloseVoucherCandidates,
     captureFormStructure: captureFormStructure
   };
 })(window);
