@@ -179,4 +179,49 @@ assert.equal(solver.classifyPaymentStatus('Thanh toán một phần'), 'partial'
   assert.deepEqual(invs, ['00005202', '00005203']);
 }
 
+// 12. Complement search solves all-unpaid days needing > maxChanges flips (like 14/07..26/07!)
+{
+  const vouchers = [];
+  // 17 unpaid vouchers: total = 965.000, target = 160.000 => need -805.000.
+  // Max possible sum of any 8 vouchers is 512.000 < 805.000, so forward k<=8 CANNOT reach target!
+  // Complement search keeps 3 vouchers (45k + 55k + 60k = 160k) and flips the other 14 in milliseconds!
+  const keepAmounts = [45000, 55000, 60000]; // sum = 160.000
+  const flipAmounts = [51000, 52000, 53000, 54000, 56000, 57000, 58000, 59000, 61000, 62000, 63000, 64000, 52500, 62500];
+  let idx = 1;
+  for (const a of keepAmounts.concat(flipAmounts)) {
+    vouchers.push({
+      key: `INV:0000${6000 + idx}`,
+      invNo: `0000${6000 + idx}`,
+      refNo: `PT${6000 + idx}`,
+      amount: a,
+      statusText: 'Chưa thanh toán'
+    });
+    idx++;
+  }
+  const res = solver.solveReconciliation(vouchers, 160000, { maxChanges: 8, tolerance: 1000 });
+  assert.equal(res.ok, true);
+  assert.equal(res.foundExact, true);
+  assert.equal(res.withinTolerance, true);
+  assert.equal(res.usedComplement, true);
+  assert.equal(res.solutions[0].finalSum, 160000);
+  assert.equal(res.solutions[0].changeCount, 14);
+  assert.equal(res.solutions[0].keptUnpaid.length, 3);
+}
+
+// 13. Tolerance check (4 VND rounding diff within 1000 VND tolerance vs 15000 VND exceeding tolerance)
+{
+  const vouchers = [
+    { invNo: '00007001', refNo: 'PT1', amount: 1000004, statusText: 'Chưa thanh toán' },
+    { invNo: '00007002', refNo: 'PT2', amount: 842000, statusText: 'Chưa thanh toán' },
+    { invNo: '00007003', refNo: 'PT3', amount: 500000, statusText: 'Chưa thanh toán' }
+  ];
+  const resOk = solver.solveReconciliation(vouchers, 1842000, { tolerance: 1000 });
+  assert.equal(resOk.withinTolerance, true);
+  assert.equal(resOk.solutions[0].finalSum, 1842004);
+  assert.equal(resOk.solutions[0].diff, -4);
+
+  const resOver = solver.solveReconciliation(vouchers, 1800000, { tolerance: 1000 });
+  assert.equal(resOver.withinTolerance, false);
+}
+
 console.log('ALL SOLVER TESTS PASSED!');

@@ -748,3 +748,205 @@ tr.mvnp-hl-focus td {
   outline: 3px solid #7e22ce !important;
   outline-offset: -3px;
 }
+
+/* ---------- Mode Tabs & Multi-Day Batch Panel (v2.0) ---------- */
+.mvnp-mode-tabs {
+  display: flex;
+  background: #f1f5f9;
+  border-bottom: 1px solid #cbd5e1;
+  padding: 4px 8px 0;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.mvnp-mode-tab {
+  flex: 1;
+  border: 1px solid transparent;
+  border-bottom: none;
+  background: transparent;
+  color: #475569;
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 5px 8px;
+  border-radius: 7px 7px 0 0;
+  cursor: pointer;
+  transition: all 0.12s;
+}
+
+.mvnp-mode-tab:hover {
+  color: #0f766e;
+  background: #e2e8f0;
+}
+
+.mvnp-mode-tab.active {
+  background: #ffffff;
+  color: #0f766e;
+  border-color: #cbd5e1;
+  box-shadow: 0 -1px 3px rgba(15, 23, 42, 0.05);
+}
+
+.mvnp-batch-view {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 8px 10px;
+  overflow-y: auto;
+  flex: 1;
+  min-height: 0;
+}
+
+.mvnp-batch-cfg {
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  padding: 7px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 11px;
+}
+
+.mvnp-batch-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px 6px;
+}
+
+.mvnp-batch-field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.mvnp-batch-field label {
+  font-size: 10px;
+  font-weight: 700;
+  color: #475569;
+}
+
+.mvnp-batch-select {
+  width: 100%;
+  font-size: 11px;
+  padding: 3px 5px;
+  border: 1px solid #94a3b8;
+  border-radius: 5px;
+  background: #ffffff;
+  color: #0f172a;
+}
+
+.mvnp-batch-paste {
+  width: 100%;
+  min-height: 68px;
+  font-family: Consolas, Monaco, monospace;
+  font-size: 10.5px;
+  padding: 5px 7px;
+  border: 1px solid #94a3b8;
+  border-radius: 6px;
+  resize: vertical;
+  box-sizing: border-box;
+}
+
+.mvnp-batch-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: #334155;
+  flex-wrap: wrap;
+}
+
+.mvnp-batch-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 205px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.mvnp-batch-row {
+  border: 1px solid #cbd5e1;
+  border-left: 4px solid #94a3b8;
+  border-radius: 6px;
+  padding: 5px 7px;
+  background: #ffffff;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 11.5px;
+}
+
+.mvnp-batch-row.st-running {
+  border-color: #1d4ed8;
+  border-left-color: #1d4ed8;
+  background: #eff6ff;
+}
+
+.mvnp-batch-row.st-ok {
+  border-color: #16a34a;
+  border-left-color: #16a34a;
+  background: #f0fdf4;
+}
+
+.mvnp-batch-row.st-warn {
+  border-color: #d97706;
+  border-left-color: #d97706;
+  background: #fffbeb;
+}
+
+.mvnp-batch-row.st-err {
+  border-color: #dc2626;
+  border-left-color: #dc2626;
+  background: #fef2f2;
+}
+
+.mvnp-batch-row-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+
+.mvnp-batch-row-sub {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  font-size: 10.5px;
+  color: #475569;
+}
+
+.mvnp-batch-badge {
+  display: inline-block;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+}
+
+.mvnp-batch-badge-ok {
+  background: #16a34a;
+  color: #ffffff;
+}
+
+.mvnp-batch-badge-warn {
+  background: #d97706;
+  color: #ffffff;
+}
+
+.mvnp-batch-badge-err {
+  background: #dc2626;
+  color: #ffffff;
+}
+
+.mvnp-batch-badge-run {
+  background: #1d4ed8;
+  color: #ffffff;
+}
+
+.mvnp-batch-badge-wait {
+  background: #e2e8f0;
+  color: #334155;
+}

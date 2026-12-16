@@ -11,9 +11,12 @@
   const reader = window.MisaVnpReader;
   const editor = window.MisaVnpEditor;
   const recorder = window.MisaVnpRecorder;
+  const xlsx = window.MisaVnpXlsx;
+  const batch = window.MisaVnpBatch;
 
   const ACTIVE_TARGETS_KEY = 'mvnp_active_targets_v1';
   const DATE_PLANS_KEY = 'mvnp_date_plans_v1';
+  const BATCH_REPORT_KEY = 'mvnp_last_batch_report_v1';
   const UPDATE_CACHE_KEY = 'mvnp_update_check_v1';
   const UPDATE_JSON_URL = 'https://infoluka02.github.io/misa-vnpay-auto/version.json';
   const MAX_SAVED_DATES = 30;
@@ -22,7 +25,7 @@
       chrome.runtime &&
       typeof chrome.runtime.getManifest === 'function' &&
       chrome.runtime.getManifest().version) ||
-    '1.9.1';
+    '2.0.0';
 
   const vKey = (v) => (reader && typeof reader.getVoucherKey === 'function' ? reader.getVoucherKey(v) : '');
   const vLabel = (v) =>
@@ -142,7 +145,12 @@
       </div>
     </div>
 
-    <div class="mvnp-top-section">
+    <div class="mvnp-mode-tabs">
+      <button type="button" id="mvnp-tab-single" class="mvnp-mode-tab active">⚡ 1 ngày</button>
+      <button type="button" id="mvnp-tab-batch" class="mvnp-mode-tab">📋 Theo danh sách</button>
+    </div>
+
+    <div class="mvnp-top-section" id="mvnp-single-top">
       <div class="mvnp-row">
         <input
           id="mvnp-target-input"
@@ -178,6 +186,93 @@
     <div class="mvnp-mid-section" id="mvnp-mid-section" style="display:none;">
       <div id="mvnp-solutions-box"></div>
       <div id="mvnp-list-box"></div>
+    </div>
+
+    <div class="mvnp-batch-view" id="mvnp-batch-view" style="display:none;">
+      <input type="file" id="mvnp-batch-file" accept=".xlsx,.csv,.tsv,.txt" style="display:none;" />
+      <div class="mvnp-row" style="gap:5px;">
+        <button id="mvnp-batch-btn-upload" class="mvnp-btn mvnp-btn-primary" type="button" style="flex:1;">
+          📂 Tải Excel (.xlsx / .csv)
+        </button>
+        <button id="mvnp-batch-btn-paste-toggle" class="mvnp-btn mvnp-btn-secondary" type="button" title="Dán trực tiếp bảng copy từ Excel">
+          📋 Dán bảng
+        </button>
+      </div>
+
+      <div id="mvnp-batch-paste-box" style="display:none;flex-direction:column;gap:5px;">
+        <textarea id="mvnp-batch-paste-input" class="mvnp-batch-paste" placeholder="Copy các dòng từ Excel (gồm cột Ngày & Mục tiêu) rồi Ctrl+V vào đây..."></textarea>
+        <button id="mvnp-batch-btn-parse-paste" class="mvnp-btn mvnp-btn-primary mvnp-btn-xs" type="button">
+          Phân tích dữ liệu đã dán
+        </button>
+      </div>
+
+      <div id="mvnp-batch-status"></div>
+
+      <div id="mvnp-batch-cfg" class="mvnp-batch-cfg" style="display:none;">
+        <div id="mvnp-batch-sheet-row" class="mvnp-batch-field" style="display:none;">
+          <label>Trang tính (Sheet)</label>
+          <select id="mvnp-batch-sheet" class="mvnp-batch-select"></select>
+        </div>
+        <div class="mvnp-batch-grid">
+          <div class="mvnp-batch-field">
+            <label>Cột Ngày</label>
+            <select id="mvnp-batch-col-date" class="mvnp-batch-select"></select>
+          </div>
+          <div class="mvnp-batch-field">
+            <label>Cột Mục tiêu Chưa TT</label>
+            <select id="mvnp-batch-col-target" class="mvnp-batch-select"></select>
+          </div>
+          <div class="mvnp-batch-field">
+            <label>Cột ghi chú "ok" (bỏ qua)</label>
+            <select id="mvnp-batch-col-status" class="mvnp-batch-select"></select>
+          </div>
+          <div class="mvnp-batch-field">
+            <label>Định dạng ngày chữ</label>
+            <select id="mvnp-batch-date-order" class="mvnp-batch-select">
+              <option value="MDY">M/D/YYYY (Mỹ - 7/13/2026)</option>
+              <option value="DMY">D/M/YYYY (Việt - 13/07/2026)</option>
+            </select>
+          </div>
+        </div>
+        <div class="mvnp-row" style="justify-content:space-between;flex-wrap:wrap;gap:6px;margin-top:2px;">
+          <label style="display:flex;align-items:center;gap:4px;font-weight:600;color:#334155;">
+            Lệch ≤
+            <input id="mvnp-batch-tol" class="mvnp-input-small" type="number" min="0" step="100" value="1000" style="width:72px;" />
+            đ
+          </label>
+          <label class="mvnp-checkbox-row" style="font-size:11px;">
+            <input id="mvnp-batch-check-only" type="checkbox" />
+            <span>Chỉ đối chiếu (không sửa)</span>
+          </label>
+        </div>
+      </div>
+
+      <div id="mvnp-batch-queue-wrap" style="display:none;flex-direction:column;gap:5px;">
+        <div class="mvnp-batch-toolbar">
+          <span id="mvnp-batch-count-lbl"><strong>0 ngày</strong></span>
+          <div class="mvnp-row" style="gap:3px;">
+            <button type="button" id="mvnp-batch-sel-pending" class="mvnp-btn mvnp-btn-secondary mvnp-btn-xs">Chưa OK</button>
+            <button type="button" id="mvnp-batch-sel-all" class="mvnp-btn mvnp-btn-secondary mvnp-btn-xs">Tất cả</button>
+            <button type="button" id="mvnp-batch-sel-none" class="mvnp-btn mvnp-btn-secondary mvnp-btn-xs">Bỏ chọn</button>
+          </div>
+        </div>
+        <div id="mvnp-batch-list" class="mvnp-batch-list"></div>
+      </div>
+
+      <div id="mvnp-batch-actions" style="display:none;flex-direction:column;gap:5px;">
+        <div class="mvnp-row" style="gap:5px;">
+          <button id="mvnp-batch-btn-run" class="mvnp-btn mvnp-btn-warning" type="button" style="flex:1;">
+            ⚡ Chạy danh sách (0 ngày)
+          </button>
+          <button id="mvnp-batch-btn-stop" class="mvnp-btn mvnp-btn-danger" type="button" disabled>
+            🛑 Dừng
+          </button>
+        </div>
+      </div>
+
+      <button id="mvnp-batch-btn-export" class="mvnp-btn mvnp-btn-info" type="button" style="display:none;">
+        📊 Xuất báo cáo Excel (.xlsx)
+      </button>
     </div>
 
     <div class="mvnp-dock-section" id="mvnp-dock-section" style="display:none;">
@@ -239,6 +334,37 @@
   document.body.appendChild(panel);
 
   // DOM refs
+  const elTabSingle = panel.querySelector('#mvnp-tab-single');
+  const elTabBatch = panel.querySelector('#mvnp-tab-batch');
+  const elSingleTop = panel.querySelector('#mvnp-single-top');
+  const elBatchView = panel.querySelector('#mvnp-batch-view');
+  const elBatchFile = panel.querySelector('#mvnp-batch-file');
+  const elBatchBtnUpload = panel.querySelector('#mvnp-batch-btn-upload');
+  const elBatchBtnPasteToggle = panel.querySelector('#mvnp-batch-btn-paste-toggle');
+  const elBatchPasteBox = panel.querySelector('#mvnp-batch-paste-box');
+  const elBatchPasteInput = panel.querySelector('#mvnp-batch-paste-input');
+  const elBatchBtnParsePaste = panel.querySelector('#mvnp-batch-btn-parse-paste');
+  const elBatchStatus = panel.querySelector('#mvnp-batch-status');
+  const elBatchCfg = panel.querySelector('#mvnp-batch-cfg');
+  const elBatchSheetRow = panel.querySelector('#mvnp-batch-sheet-row');
+  const elBatchSheet = panel.querySelector('#mvnp-batch-sheet');
+  const elBatchColDate = panel.querySelector('#mvnp-batch-col-date');
+  const elBatchColTarget = panel.querySelector('#mvnp-batch-col-target');
+  const elBatchColStatus = panel.querySelector('#mvnp-batch-col-status');
+  const elBatchDateOrder = panel.querySelector('#mvnp-batch-date-order');
+  const elBatchTol = panel.querySelector('#mvnp-batch-tol');
+  const elBatchCheckOnly = panel.querySelector('#mvnp-batch-check-only');
+  const elBatchQueueWrap = panel.querySelector('#mvnp-batch-queue-wrap');
+  const elBatchCountLbl = panel.querySelector('#mvnp-batch-count-lbl');
+  const elBatchSelPending = panel.querySelector('#mvnp-batch-sel-pending');
+  const elBatchSelAll = panel.querySelector('#mvnp-batch-sel-all');
+  const elBatchSelNone = panel.querySelector('#mvnp-batch-sel-none');
+  const elBatchList = panel.querySelector('#mvnp-batch-list');
+  const elBatchActions = panel.querySelector('#mvnp-batch-actions');
+  const elBatchBtnRun = panel.querySelector('#mvnp-batch-btn-run');
+  const elBatchBtnStop = panel.querySelector('#mvnp-batch-btn-stop');
+  const elBatchBtnExport = panel.querySelector('#mvnp-batch-btn-export');
+
   const elTarget = panel.querySelector('#mvnp-target-input');
   const elBtnHistory = panel.querySelector('#mvnp-btn-history');
   const elHistoryDrawer = panel.querySelector('#mvnp-history-drawer');
@@ -279,8 +405,11 @@
   }
 
   function syncDockVisibility() {
-    const hasAuto = elAutoControls.style.display !== 'none';
+    const isBatchTab = elTabBatch.classList.contains('active');
+    const hasAuto = !isBatchTab && elAutoControls.style.display !== 'none';
     const hasLog = elLogWrap.style.display !== 'none';
+    elAutoControls.style.visibility = isBatchTab ? 'hidden' : 'visible';
+    if (isBatchTab) elAutoControls.style.display = 'none';
     elDockSection.style.display = hasAuto || hasLog ? 'flex' : 'none';
   }
 
@@ -1034,6 +1163,7 @@
 
   function refreshResumeBanner(force) {
     if (panel.classList.contains('hidden')) return;
+    if (batch && batch.isRunning()) return;
     const hasDetail = Boolean(editor.findVoucherDetailContainer && editor.findVoucherDetailContainer());
     if (!hasDetail) {
       if (state.resumeSignature !== 'NONE') {
@@ -1782,8 +1912,9 @@
 
   // Global ESC emergency stop when automation is running (physical keypress only)
   window.addEventListener('keydown', (e) => {
-    if (e.isTrusted && e.key === 'Escape' && editor.isRunning()) {
-      editor.abort();
+    if (e.isTrusted && e.key === 'Escape' && (editor.isRunning() || (batch && batch.isRunning()))) {
+      if (batch && batch.isRunning()) batch.abort();
+      if (editor.isRunning()) editor.abort();
       addLog('Nhấn ESC — kích hoạt dừng khẩn cấp!');
     }
   });
@@ -1878,7 +2009,7 @@
    * 3) Live-sync visible rows so manually edited vouchers automatically mark "✔ Đã xong"!
    */
   function syncTableAndAutoRestore() {
-    if (!state.datePlansLoaded || editor.isRunning()) return;
+    if (!state.datePlansLoaded || editor.isRunning() || (batch && batch.isRunning())) return;
     if (editor.findVoucherDetailContainer && editor.findVoucherDetailContainer()) return;
 
     if (reader.rebindAndPaintHighlights) {
@@ -2000,5 +2131,455 @@
 
   window.addEventListener('mouseup', () => {
     dragging = false;
+  });
+
+  // =========================================================================
+  // Multi-Day Batch Autopilot Tab (Upload Excel/CSV -> Auto-Filter -> Edit -> Re-check -> Export .xlsx)
+  // =========================================================================
+  const batchState = {
+    mode: 'single', // 'single' | 'batch'
+    workbook: null, // { sheetNames, sheets }
+    activeSheet: '',
+    rows: [],
+    analysis: null,
+    items: [],
+    lastReport: null // { summaryRows, detailRows, savedAt }
+  };
+
+  function setBatchStatus(kind, html) {
+    if (!html) {
+      elBatchStatus.innerHTML = '';
+      return;
+    }
+    elBatchStatus.innerHTML = `<div class="mvnp-alert mvnp-alert-${kind}">${html}</div>`;
+  }
+
+  function switchPanelTab(mode) {
+    batchState.mode = mode === 'batch' ? 'batch' : 'single';
+    const isBatch = batchState.mode === 'batch';
+    elTabSingle.classList.toggle('active', !isBatch);
+    elTabBatch.classList.toggle('active', isBatch);
+    elSingleTop.style.display = isBatch ? 'none' : '';
+    elBatchView.style.display = isBatch ? 'flex' : 'none';
+    if (isBatch) {
+      elMidSection.style.display = 'none';
+      elAutoControls.style.display = 'none';
+    } else {
+      const sol = getActiveSolution();
+      const hasChanges = Boolean(sol && sol.changes && sol.changes.length > 0);
+      elMidSection.style.display = hasChanges ? 'flex' : 'none';
+      elAutoControls.style.display = hasChanges ? 'flex' : 'none';
+      refreshResumeBanner(true);
+    }
+    syncDockVisibility();
+  }
+
+  elTabSingle.addEventListener('click', () => switchPanelTab('single'));
+  elTabBatch.addEventListener('click', () => switchPanelTab('batch'));
+
+  // Restore last saved batch report from storage so user can re-export even after F5
+  try {
+    if (chrome && chrome.storage && chrome.storage.local) {
+      chrome.storage.local.get([BATCH_REPORT_KEY, 'mvnp_batch_tol'], (data) => {
+        if (data && Number.isFinite(Number(data.mvnp_batch_tol))) {
+          elBatchTol.value = String(data.mvnp_batch_tol);
+        }
+        if (data && data[BATCH_REPORT_KEY] && Array.isArray(data[BATCH_REPORT_KEY].summaryRows)) {
+          batchState.lastReport = data[BATCH_REPORT_KEY];
+          updateBatchExportButton();
+        }
+      });
+    }
+  } catch (_) {}
+
+  function saveLastBatchReport(summaryRows, detailRows) {
+    batchState.lastReport = {
+      summaryRows: summaryRows || [],
+      detailRows: detailRows || [],
+      savedAt: new Date().toISOString()
+    };
+    try {
+      if (chrome && chrome.storage && chrome.storage.local) {
+        const obj = {};
+        obj[BATCH_REPORT_KEY] = batchState.lastReport;
+        chrome.storage.local.set(obj);
+      }
+    } catch (_) {}
+    updateBatchExportButton();
+  }
+
+  function updateBatchExportButton() {
+    const rep = batchState.lastReport;
+    if (rep && Array.isArray(rep.summaryRows) && rep.summaryRows.length > 0) {
+      elBatchBtnExport.style.display = 'block';
+      elBatchBtnExport.textContent = `📊 Xuất báo cáo Excel (.xlsx) — ${rep.summaryRows.length} ngày`;
+    } else {
+      elBatchBtnExport.style.display = 'none';
+    }
+  }
+
+  function updateBatchRunLabel() {
+    const selCount = batchState.items.filter((it) => it.selected).length;
+    const isCheckOnly = Boolean(elBatchCheckOnly.checked);
+    elBatchCountLbl.innerHTML = `<strong>Đã chọn ${selCount}/${batchState.items.length} ngày</strong>`;
+    elBatchBtnRun.textContent = isCheckOnly
+      ? `🔍 Đối chiếu & xuất báo cáo (${selCount} ngày)`
+      : `⚡ Chạy tự động & check lại (${selCount} ngày)`;
+    elBatchBtnRun.disabled = selCount === 0 || (batch && batch.isRunning());
+  }
+
+  function batchBadgeFor(item) {
+    if (item.status === 'running') {
+      return { rowCls: 'st-running', html: `<span class="mvnp-batch-badge mvnp-batch-badge-run">🔄 ${esc(item.progressText || 'Đang chạy...')}</span>` };
+    }
+    if (item.status === 'ok_existing') {
+      return { rowCls: 'st-ok', html: '<span class="mvnp-batch-badge mvnp-batch-badge-ok">✅ Khớp sẵn</span>' };
+    }
+    if (item.status === 'ok_fixed') {
+      const cnt = (item.result && item.result.editedCount) || 0;
+      return { rowCls: 'st-ok', html: `<span class="mvnp-batch-badge mvnp-batch-badge-ok">✅ Khớp (${cnt} HĐ)</span>` };
+    }
+    if (item.status === 'skipped_empty') {
+      return { rowCls: 'st-warn', html: '<span class="mvnp-batch-badge mvnp-batch-badge-warn">⚠️ 0 đơn</span>' };
+    }
+    if (item.status === 'skipped_tolerance' || item.status === 'warn_after') {
+      const lbl = (item.result && item.result.statusLabel) || 'Lệch / Bỏ qua';
+      return { rowCls: 'st-warn', html: `<span class="mvnp-batch-badge mvnp-batch-badge-warn">⚠️ ${esc(lbl)}</span>` };
+    }
+    if (item.status === 'error') {
+      return { rowCls: 'st-err', html: '<span class="mvnp-batch-badge mvnp-batch-badge-err">❌ Lỗi</span>' };
+    }
+    return { rowCls: '', html: '<span class="mvnp-batch-badge mvnp-batch-badge-wait">⏳ Chờ</span>' };
+  }
+
+  function renderBatchList() {
+    if (!batchState.items.length) {
+      elBatchQueueWrap.style.display = 'none';
+      elBatchActions.style.display = 'none';
+      elBatchList.innerHTML = '';
+      return;
+    }
+
+    elBatchQueueWrap.style.display = 'flex';
+    elBatchActions.style.display = 'flex';
+    const isRunningNow = Boolean(batch && batch.isRunning());
+
+    elBatchList.innerHTML = batchState.items
+      .map((item, idx) => {
+        const b = batchBadgeFor(item);
+        let subLeft = item.markedOk
+          ? `File: "${esc(item.fileNote)}" (tự bỏ tick)`
+          : item.fileNote
+            ? `File: ${esc(item.fileNote)}`
+            : `Dòng ${item.rowNum}`;
+        if (item.result && Number.isFinite(item.result.afterUnpaid)) {
+          subLeft = `Sau sửa: ${esc(solver.formatMoneyVND(item.result.afterUnpaid))} (lệch ${esc(solver.formatMoneyVND(item.result.finalDiff))})`;
+        } else if (item.result && item.result.note) {
+          subLeft = esc(item.result.note.slice(0, 52));
+        }
+
+        return `
+          <div class="mvnp-batch-row ${b.rowCls}" data-batch-id="${esc(item.id)}">
+            <div class="mvnp-batch-row-top">
+              <label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-weight:700;color:#0f172a;">
+                <input type="checkbox" class="mvnp-batch-cb" data-idx="${idx}" ${item.selected ? 'checked' : ''} ${isRunningNow ? 'disabled' : ''} />
+                <span>${esc(item.dateKey)}</span>
+              </label>
+              <span style="font-weight:700;color:#0f766e;">${esc(solver.formatMoneyVND(item.target))}</span>
+            </div>
+            <div class="mvnp-batch-row-sub">
+              <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:210px;" title="${esc((item.result && item.result.note) || item.fileNote || '')}">${subLeft}</span>
+              ${b.html}
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+
+    elBatchList.querySelectorAll('.mvnp-batch-cb').forEach((cb) => {
+      cb.addEventListener('change', () => {
+        const idx = Number(cb.getAttribute('data-idx'));
+        if (batchState.items[idx]) {
+          batchState.items[idx].selected = cb.checked;
+          updateBatchRunLabel();
+        }
+      });
+    });
+
+    updateBatchRunLabel();
+  }
+
+  function rebuildBatchItemsFromSelectors() {
+    if (!batchState.rows.length || !batchState.analysis || !xlsx) return;
+    const cfg = {
+      dataStartRow: batchState.analysis.dataStartRow,
+      dateCol: Number(elBatchColDate.value) || 0,
+      targetCol: Number(elBatchColTarget.value) || 1,
+      statusCol: Number(elBatchColStatus.value),
+      dateOrder: elBatchDateOrder.value || 'DMY'
+    };
+    batchState.items = xlsx.extractBatchItems(batchState.rows, cfg);
+    if (batchState.items.length === 0) {
+      setBatchStatus(
+        'warn',
+        '⚠️ Không đọc được dòng (Ngày + Số tiền) hợp lệ nào với cặp cột đang chọn. Hãy thử đổi <strong>Cột Ngày</strong> / <strong>Cột Mục tiêu</strong> ở trên.'
+      );
+    } else {
+      const selCount = batchState.items.filter((it) => it.selected).length;
+      const skippedOk = batchState.items.length - selCount;
+      setBatchStatus(
+        'ok',
+        `✅ Đã nạp <strong>${batchState.items.length} ngày</strong> (chọn sẵn <strong>${selCount} ngày chưa OK</strong>${skippedOk > 0 ? `, tự bỏ qua ${skippedOk} ngày đã ghi "ok"` : ''}). Kiểm tra ngày DD/MM/YYYY bên dưới rồi bấm Chạy!`
+      );
+    }
+    renderBatchList();
+  }
+
+  function populateBatchConfigForRows(rows) {
+    if (!xlsx) return;
+    batchState.rows = rows || [];
+    const analysis = xlsx.analyzeSheetMatrix(batchState.rows);
+    if (!analysis.ok) {
+      batchState.analysis = null;
+      batchState.items = [];
+      elBatchCfg.style.display = 'none';
+      setBatchStatus('err', `❌ ${esc(analysis.error)}`);
+      renderBatchList();
+      return;
+    }
+
+    batchState.analysis = analysis;
+    elBatchCfg.style.display = 'flex';
+
+    const colOptsHtml = analysis.colHeaders
+      .map((h) => `<option value="${h.index}">${esc(h.label)}</option>`)
+      .join('');
+    elBatchColDate.innerHTML = colOptsHtml;
+    elBatchColTarget.innerHTML = colOptsHtml;
+    elBatchColStatus.innerHTML = `<option value="-1">— Không lọc theo cột ok —</option>` + colOptsHtml;
+
+    elBatchColDate.value = String(analysis.dateCol);
+    elBatchColTarget.value = String(analysis.targetCol);
+    elBatchColStatus.value = String(analysis.statusCol);
+    elBatchDateOrder.value = analysis.inferredDateOrder || 'DMY';
+
+    rebuildBatchItemsFromSelectors();
+  }
+
+  elBatchBtnUpload.addEventListener('click', () => {
+    elBatchFile.value = '';
+    elBatchFile.click();
+  });
+
+  elBatchFile.addEventListener('change', async () => {
+    const file = elBatchFile.files && elBatchFile.files[0];
+    if (!file || !xlsx) return;
+
+    setBatchStatus('info', `⏳ Đang đọc file <strong>${esc(file.name)}</strong>...`);
+    try {
+      const lower = file.name.toLowerCase();
+      if (lower.endsWith('.xlsx')) {
+        const buf = await file.arrayBuffer();
+        const wb = await xlsx.parseXlsxBuffer(buf);
+        batchState.workbook = wb;
+        batchState.activeSheet = wb.sheetNames[0];
+        if (wb.sheetNames.length > 1) {
+          elBatchSheetRow.style.display = 'flex';
+          elBatchSheet.innerHTML = wb.sheetNames
+            .map((s) => `<option value="${esc(s)}">${esc(s)}</option>`)
+            .join('');
+          elBatchSheet.value = batchState.activeSheet;
+        } else {
+          elBatchSheetRow.style.display = 'none';
+        }
+        populateBatchConfigForRows(wb.sheets[batchState.activeSheet] || []);
+      } else {
+        const text = await file.text();
+        batchState.workbook = null;
+        elBatchSheetRow.style.display = 'none';
+        const rows = xlsx.parseDelimitedText(text);
+        populateBatchConfigForRows(rows);
+      }
+      elBatchPasteBox.style.display = 'none';
+    } catch (err) {
+      setBatchStatus('err', `❌ Không đọc được file: ${esc((err && err.message) || err)}`);
+    }
+  });
+
+  elBatchBtnPasteToggle.addEventListener('click', () => {
+    const show = elBatchPasteBox.style.display === 'none';
+    elBatchPasteBox.style.display = show ? 'flex' : 'none';
+    if (show) elBatchPasteInput.focus();
+  });
+
+  elBatchBtnParsePaste.addEventListener('click', () => {
+    if (!xlsx) return;
+    const raw = elBatchPasteInput.value || '';
+    if (!raw.trim()) {
+      setBatchStatus('warn', 'Vui lòng dán bảng dữ liệu từ Excel trước khi bấm Phân tích.');
+      return;
+    }
+    batchState.workbook = null;
+    elBatchSheetRow.style.display = 'none';
+    const rows = xlsx.parseDelimitedText(raw);
+    populateBatchConfigForRows(rows);
+    elBatchPasteBox.style.display = 'none';
+  });
+
+  elBatchSheet.addEventListener('change', () => {
+    if (!batchState.workbook) return;
+    batchState.activeSheet = elBatchSheet.value;
+    populateBatchConfigForRows(batchState.workbook.sheets[batchState.activeSheet] || []);
+  });
+
+  [elBatchColDate, elBatchColTarget, elBatchColStatus, elBatchDateOrder].forEach((sel) => {
+    sel.addEventListener('change', rebuildBatchItemsFromSelectors);
+  });
+
+  elBatchCheckOnly.addEventListener('change', updateBatchRunLabel);
+  elBatchTol.addEventListener('change', () => {
+    try {
+      if (chrome && chrome.storage && chrome.storage.local) {
+        chrome.storage.local.set({ mvnp_batch_tol: Math.max(0, Number(elBatchTol.value) || 0) });
+      }
+    } catch (_) {}
+  });
+
+  elBatchSelPending.addEventListener('click', () => {
+    batchState.items.forEach((it) => {
+      it.selected = !it.markedOk && it.status !== 'ok_existing' && it.status !== 'ok_fixed';
+    });
+    renderBatchList();
+  });
+
+  elBatchSelAll.addEventListener('click', () => {
+    batchState.items.forEach((it) => {
+      it.selected = true;
+    });
+    renderBatchList();
+  });
+
+  elBatchSelNone.addEventListener('click', () => {
+    batchState.items.forEach((it) => {
+      it.selected = false;
+    });
+    renderBatchList();
+  });
+
+  function setBatchRunningUi(isRunning) {
+    elBatchBtnUpload.disabled = isRunning;
+    elBatchBtnPasteToggle.disabled = isRunning;
+    elBatchBtnRun.disabled = isRunning;
+    elBatchBtnStop.disabled = !isRunning;
+    elBatchColDate.disabled = isRunning;
+    elBatchColTarget.disabled = isRunning;
+    elBatchColStatus.disabled = isRunning;
+    elBatchDateOrder.disabled = isRunning;
+    elBatchTol.disabled = isRunning;
+    elBatchCheckOnly.disabled = isRunning;
+    elBatchSelPending.disabled = isRunning;
+    elBatchSelAll.disabled = isRunning;
+    elBatchSelNone.disabled = isRunning;
+    elTabSingle.disabled = isRunning;
+  }
+
+  elBatchBtnStop.addEventListener('click', () => {
+    if (batch && batch.isRunning()) {
+      batch.abort();
+      addLog('🛑 Đang dừng lô chạy danh sách...');
+    }
+  });
+
+  elBatchBtnExport.addEventListener('click', async () => {
+    if (!xlsx || !batchState.lastReport) return;
+    try {
+      const fname = await xlsx.downloadReportXlsx(
+        batchState.lastReport.summaryRows,
+        batchState.lastReport.detailRows
+      );
+      setBatchStatus('ok', `📊 Đã tải file báo cáo <strong>${esc(fname)}</strong>!`);
+    } catch (err) {
+      setBatchStatus('err', `❌ Lỗi xuất file Excel: ${esc((err && err.message) || err)}`);
+    }
+  });
+
+  elBatchBtnRun.addEventListener('click', async () => {
+    if (!batch || !xlsx) return;
+    const selectedItems = batchState.items.filter((it) => it.selected);
+    if (!selectedItems.length) {
+      setBatchStatus('warn', 'Chưa chọn ngày nào để chạy.');
+      return;
+    }
+
+    // Reset statuses for selected items
+    for (const it of selectedItems) {
+      it.status = 'pending';
+      it.progressText = '';
+      it.result = null;
+    }
+
+    const tol = Math.max(0, Number(elBatchTol.value) || 0);
+    const maxChanges = Math.max(1, Math.min(20, Number(elMaxChanges.value) || 10));
+    const debtAcc = elDebtAcc.value.trim() || '1388';
+    const checkOnly = Boolean(elBatchCheckOnly.checked);
+
+    setBatchRunningUi(true);
+    setLogExpanded(true);
+    renderBatchList();
+    setBatchStatus(
+      'info',
+      `⏳ Đang chạy tự động <strong>${selectedItems.length} ngày</strong> (Ngưỡng lệch ≤ ${esc(solver.formatMoneyVND(tol))}đ)... Bấm <strong>ESC</strong> bất kỳ lúc nào để dừng.`
+    );
+
+    try {
+      const res = await batch.runBatchDays(
+        selectedItems,
+        {
+          tolerance: tol,
+          maxChanges: maxChanges,
+          debtAccount: debtAcc,
+          checkOnly: checkOnly
+        },
+        {
+          onLog: addLog,
+          onDayUpdate: (itemId, patch) => {
+            const target = batchState.items.find((x) => x.id === itemId);
+            if (target) {
+              Object.assign(target, patch);
+              renderBatchList();
+              // Scroll active row into view inside batch list
+              const rowEl = elBatchList.querySelector(`[data-batch-id="${CSS.escape(itemId)}"]`);
+              if (rowEl && patch.status === 'running') {
+                rowEl.scrollIntoView({ block: 'nearest' });
+              }
+            }
+          }
+        }
+      );
+
+      if (res.summaryRows && res.summaryRows.length > 0) {
+        saveLastBatchReport(res.summaryRows, res.detailRows);
+        let exportMsg = '';
+        try {
+          const fname = await xlsx.downloadReportXlsx(res.summaryRows, res.detailRows);
+          exportMsg = ` Đã tự tải file báo cáo <strong>${esc(fname)}</strong>.`;
+        } catch (expErr) {
+          exportMsg = ` (Bấm nút <strong>📊 Xuất báo cáo Excel</strong> bên dưới để tải file).`;
+        }
+
+        const st = res.stats;
+        setBatchStatus(
+          res.aborted ? 'warn' : st.errDays > 0 || st.warnDays > 0 ? 'warn' : 'ok',
+          `${res.aborted ? '🛑 Đã dừng sớm' : '🎉 Hoàn tất lô'}: <strong>${st.total}/${selectedItems.length} ngày</strong> — ✅ Khớp: <strong>${st.okDays}</strong> | ⚠️ Bỏ qua/Lệch: <strong>${st.warnDays}</strong> | ❌ Lỗi: <strong>${st.errDays}</strong>.${exportMsg}`
+        );
+      } else if (res.aborted) {
+        setBatchStatus('warn', '🛑 Đã dừng khẩn cấp trước khi hoàn tất ngày nào.');
+      }
+    } catch (err) {
+      setBatchStatus('err', `❌ Lỗi chạy danh sách: ${esc((err && err.message) || err)}`);
+    } finally {
+      setBatchRunningUi(false);
+      renderBatchList();
+    }
   });
 })();

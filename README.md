@@ -1,4 +1,4 @@
-# ⚡ MISA VNPay Auto — Chrome / Edge Extension (`v1.9`)
+# ⚡ MISA VNPay Auto — Chrome / Edge Extension (`v2.0`)
 
 Tự động đối chiếu tổng tiền VNPay cuối ngày trực tiếp trên **MISA AMIS Kế toán** (`https://actapp.misa.vn/app/SA/SAVoucher`) và hỗ trợ tự động sửa phiếu đúng quy trình:
 
@@ -52,6 +52,11 @@ Tự động đối chiếu tổng tiền VNPay cuối ngày trực tiếp trên
    - **Dừng khẩn cấp bất kỳ lúc nào:** Bấm phím **`ESC`** trên bàn phím hoặc nút **`🛑 Dừng (ESC)`**.
    - **Nối tiếp bước đang làm tay dở:** Nếu bạn đang tự mở phiếu và bấm tay dở bước (`Bỏ ghi`, `Sửa`, `Cất`...), mở panel và bấm **`▶ Tiếp tục bước dở`** trong khung xanh `📂 Đang mở: HĐ ...` để bot làm nốt phần còn lại.
    - **Phiếu không bỏ ghi được (đã có phát sinh `<Thu tiền>`):** Bot tự bấm `Không`, đóng phiếu, thêm vào **`🔒 Đã loại (không sửa)`** và **tự tìm phương án thay thế** bằng các đơn khác *(hoặc bạn tự bấm nút **`🔒`** ngay trên từng thẻ phiếu)*.
+7. **Chạy tự động theo danh sách nhiều ngày (Tab `📋 Theo danh sách` — mới ở `v2.0`):**
+   - Chuyển sang tab **`📋 Theo danh sách`**, bấm **`📂 Tải Excel (.xlsx / .csv)`** *(hoặc **`📋 Dán bảng`** trực tiếp từ Excel)*: hỗ trợ cả file Excel gốc đầy đủ cột (tự nhận cột `Ngày`, cột `Tổng VNP và các sàn trả về`, tự bỏ chọn các dòng đã ghi `ok`) lẫn file gọn 2 cột (`Ngày`, `Mục tiêu`).
+   - Cấu hình **ngưỡng lệch chấp nhận** (mặc định `≤ 1.000đ`) và chọn chế độ **Tự động sửa & Check lại** *(hoặc **Chỉ đối chiếu không sửa**)* → bấm **`⚡ Chạy tự động & check lại`**.
+   - Với mỗi ngày đã chọn, bot tự mở **`Bộ lọc`** MISA (`Trạng thái thanh toán = Tất cả`, `Từ ngày = Đến ngày`), quét toàn bộ hóa đơn, bỏ qua ngày đã khớp sẵn hoặc ngày lệch vượt ngưỡng, tự sửa & ghi sổ các ngày tìm được tổ hợp đạt ngưỡng, tự bấm **Làm mới (`↻`)** để **check lại tổng `Chưa TT` thực tế sau sửa**, rồi chuyển tiếp sang ngày kế tiếp.
+   - Cuối phiên tự động tải về file **Báo cáo Excel (`.xlsx`)** gồm 2 sheet: `BaoCao_TongHop` *(Ngày, Mục tiêu, Chưa TT trước/sau sửa, Lệch cuối, Kết quả tô màu, Số HĐ & DS Số hóa đơn đã sửa, Ghi chú lỗi)* và `ChiTiet_HoaDon`.
 
 ---
 

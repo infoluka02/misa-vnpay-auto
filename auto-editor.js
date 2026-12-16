@@ -2309,6 +2309,7 @@
       detailDetected: Boolean(detail),
       detailClass: detail ? String(detail.className || '').slice(0, 100) : null,
       detectedActions: detectedActions,
+      filterInfo: !detail && reader && typeof reader.captureFilterStructure === 'function' ? reader.captureFilterStructure() : null,
       pagination: pagination,
       buttons: buttons.slice(0, 50),
       radios: radios.slice(0, 20),
@@ -2329,6 +2330,8 @@
     getOpenVoucherPhase: getOpenVoucherPhase,
     findVoucherDetailContainer: findVoucherDetailContainer,
     findCloseVoucherCandidates: findCloseVoucherCandidates,
+    closeVoucherDetail: closeVoucherDetail,
+    isEditModeActive: isEditModeActive,
     captureFormStructure: captureFormStructure
   };
 })(window);

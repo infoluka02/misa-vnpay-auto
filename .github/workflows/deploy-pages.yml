@@ -34,8 +34,10 @@ jobs:
           node -e "JSON.parse(require('fs').readFileSync('manifest.json','utf8'))"
           node --check page-hook.js
           node --check solver.js
+          node --check xlsx-lite.js
           node --check misa-reader.js
           node --check auto-editor.js
+          node --check batch-runner.js
           node --check recorder.js
           node --check content.js
           node test-solver.mjs

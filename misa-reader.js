@@ -844,6 +844,27 @@
   async function readAllVouchers(onProgress) {
     const initialTable = findVoucherTable();
     if (!initialTable) {
+      // Handle valid empty-day state on /app/SA/SAVoucher ("Không có dữ liệu" / Tổng số: 0)
+      const onSaVoucher = String(location.pathname || '').toLowerCase().includes('/sa/savoucher');
+      const expectedZero = readExpectedTotalCount() === 0;
+      const hasEmptyMsg = Array.from(document.querySelectorAll('div, span, p')).some((el) => {
+        if (el.closest('#misa-vnp-panel') || !isVisible(el) || el.children.length > 2) return false;
+        const t = normText(el.innerText || el.textContent);
+        return t === 'không có dữ liệu' || t === 'khong co du lieu';
+      });
+      if (onSaVoucher && (expectedZero || hasEmptyMsg)) {
+        return {
+          ok: true,
+          vouchers: [],
+          expectedTotal: 0,
+          pageSize: 100,
+          pagesScanned: 1,
+          totalPages: 1,
+          source: 'DOM',
+          warning: null,
+          isEmptyDay: true
+        };
+      }
       return {
         ok: false,
         error:
@@ -1264,6 +1285,444 @@
     setHighlightsFromSolution(null);
   }
 
+  // ---------- MISA List Filter ("Bộ lọc") & Refresh Automation ----------
+  function setNativeInputValue(input, value) {
+    const proto = window.HTMLInputElement.prototype;
+    const desc = Object.getOwnPropertyDescriptor(proto, 'value');
+    if (desc && typeof desc.set === 'function') {
+      desc.set.call(input, value);
+    } else {
+      input.value = value;
+    }
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+
+  function getElClassStr(el) {
+    if (!el) return '';
+    if (typeof el.className === 'string') return el.className;
+    if (el.getAttribute) return String(el.getAttribute('class') || '');
+    return '';
+  }
+
+  function findFilterDrawer() {
+    const vw = window.innerWidth || 1280;
+    const labels = Array.from(document.querySelectorAll('label, span, div')).filter((el) => {
+      if (el.closest('#misa-vnp-panel') || !isVisible(el) || el.children.length > 2) return false;
+      const t = normText(el.innerText || el.textContent);
+      return t === 'từ ngày' || t === 'tu ngay';
+    });
+
+    for (const fromLbl of labels) {
+      let cur = fromLbl.parentElement;
+      while (cur && cur !== document.body) {
+        const r = cur.getBoundingClientRect();
+        if (r.width >= 260 && r.width <= 680 && r.height >= 260 && r.right >= vw * 0.5) {
+          const txt = normText(cur.innerText || cur.textContent);
+          if (
+            (txt.includes('bộ lọc') || txt.includes('bo loc')) &&
+            (txt.includes('đến ngày') || txt.includes('den ngay'))
+          ) {
+            return cur;
+          }
+        }
+        cur = cur.parentElement;
+      }
+    }
+    return null;
+  }
+
+  function findToolbarIconButton(kind) {
+    const tableInfo = findVoucherTable();
+    const tableTop = tableInfo ? tableInfo.table.getBoundingClientRect().top : 260;
+
+    // 1. Semantic match in toolbar strip above the list table
+    const candidates = Array.from(
+      document.querySelectorAll('button, [role="button"], div, span, a, i')
+    ).filter((el) => {
+      if (el.closest('#misa-vnp-panel') || !isVisible(el)) return false;
+      if (tableInfo && tableInfo.table.contains(el)) return false;
+      const r = el.getBoundingClientRect();
+      if (r.top < 40 || r.bottom > tableTop + 12) return false;
+      if (r.width < 12 || r.width > 64 || r.height < 12 || r.height > 54) return false;
+
+      const title = normText(
+        el.getAttribute('title') || el.getAttribute('aria-label') || el.getAttribute('data-tooltip') || ''
+      );
+      const cls = getElClassStr(el).toLowerCase();
+      const txt = normText(el.innerText || el.textContent);
+
+      if (kind === 'filter') {
+        if (txt.includes('xóa điều kiện lọc')) return false;
+        return (
+          title === 'lọc' ||
+          title.includes('bộ lọc') ||
+          title.includes('lọc dữ liệu') ||
+          cls.includes('mi-filter') ||
+          cls.includes('icon-filter') ||
+          cls.includes('btn-filter') ||
+          cls.includes('filter-icon')
+        );
+      }
+      if (kind === 'refresh') {
+        return (
+          title.includes('nạp') ||
+          title.includes('làm mới') ||
+          title.includes('tải lại') ||
+          title.includes('refresh') ||
+          title.includes('reload') ||
+          cls.includes('mi-refresh') ||
+          cls.includes('mi-reload') ||
+          cls.includes('icon-refresh') ||
+          cls.includes('btn-refresh')
+        );
+      }
+      return false;
+    });
+
+    if (candidates.length > 0) {
+      // Prefer clickable parent wrapper if compact
+      candidates.sort((a, b) => b.getBoundingClientRect().right - a.getBoundingClientRect().right);
+      const best = candidates[0];
+      return best.closest('button, [role="button"], .ms-button, .toolbar-item') || best;
+    }
+
+    // 2. Geometric fallback anchored to the "Thêm bằng AI" / "Thêm" buttons on the toolbar row
+    // MISA toolbar order: [... ✨] [↻ Refresh] [Export] [Print] [⚙ Settings] [🔻 Lọc] [Thêm bằng AI] [Thêm ⌄]
+    const anchorBtns = Array.from(document.querySelectorAll('button, div, span')).filter((el) => {
+      if (el.closest('#misa-vnp-panel') || !isVisible(el) || el.children.length > 3) return false;
+      const r = el.getBoundingClientRect();
+      if (r.top < 40 || r.bottom > tableTop + 12) return false;
+      const t = normText(el.innerText || el.textContent);
+      return t === 'thêm bằng ai' || t === 'thêm';
+    });
+
+    if (anchorBtns.length > 0) {
+      anchorBtns.sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left);
+      const ar = anchorBtns[0].getBoundingClientRect();
+      const midY = (ar.top + ar.bottom) / 2;
+
+      const rowIcons = Array.from(document.querySelectorAll('button, [role="button"], div, span, i')).filter((el) => {
+        if (el.closest('#misa-vnp-panel') || !isVisible(el) || el.children.length > 3) return false;
+        const r = el.getBoundingClientRect();
+        if (r.width < 14 || r.width > 46 || r.height < 14 || r.height > 46) return false;
+        const my = (r.top + r.bottom) / 2;
+        if (Math.abs(my - midY) > 22) return false;
+        if (r.right > ar.left + 4 || r.left < ar.left - 340) return false;
+        const st = window.getComputedStyle(el);
+        const cls = getElClassStr(el).toLowerCase();
+        return st.cursor === 'pointer' || el.tagName === 'BUTTON' || cls.includes('mi') || cls.includes('icon');
+      });
+
+      // Cluster by X-center so nested icon+wrapper collapse into 1 toolbar button
+      const clusters = [];
+      for (const el of rowIcons) {
+        const r = el.getBoundingClientRect();
+        const cx = (r.left + r.right) / 2;
+        let bucket = clusters.find((c) => Math.abs(c.cx - cx) <= 16);
+        if (!bucket) {
+          bucket = { cx, items: [] };
+          clusters.push(bucket);
+        }
+        bucket.items.push(el);
+      }
+      // Sort left-to-right
+      clusters.sort((a, b) => a.cx - b.cx);
+
+      if (kind === 'filter' && clusters.length >= 1) {
+        // Funnel icon is immediately to the LEFT of "Thêm bằng AI" (right-most icon cluster)
+        const rightMost = clusters[clusters.length - 1].items;
+        rightMost.sort((a, b) => b.getBoundingClientRect().width - a.getBoundingClientRect().width);
+        return rightMost[0];
+      }
+      if (kind === 'refresh' && clusters.length >= 5) {
+        // Order from right: [-1]=Lọc, [-2]=Settings, [-3]=Print, [-4]=Export, [-5]=Refresh
+        const refCluster = clusters[clusters.length - 5].items;
+        refCluster.sort((a, b) => b.getBoundingClientRect().width - a.getBoundingClientRect().width);
+        return refCluster[0];
+      }
+    }
+
+    return null;
+  }
+
+  function findInputBelowLabel(scope, labelTargets) {
+    const targets = labelTargets.map(normText);
+    const labels = Array.from(scope.querySelectorAll('label, span, div')).filter((el) => {
+      if (!isVisible(el) || el.children.length > 2) return false;
+      const t = normText(el.innerText || el.textContent);
+      return targets.includes(t);
+    });
+
+    for (const lbl of labels) {
+      const lr = lbl.getBoundingClientRect();
+      const inputs = Array.from(scope.querySelectorAll('input')).filter((inp) => {
+        if (!isVisible(inp) || inp.type === 'checkbox' || inp.type === 'radio') return false;
+        const ir = inp.getBoundingClientRect();
+        return ir.top >= lr.top - 4 && ir.top <= lr.bottom + 52 && Math.abs(ir.left - lr.left) <= 45;
+      });
+      if (inputs.length > 0) {
+        inputs.sort((a, b) => {
+          const ra = a.getBoundingClientRect();
+          const rb = b.getBoundingClientRect();
+          const da = Math.abs(ra.left - lr.left) + Math.abs(ra.top - lr.bottom);
+          const db = Math.abs(rb.left - lr.left) + Math.abs(rb.top - lr.bottom);
+          return da - db;
+        });
+        return inputs[0];
+      }
+    }
+    return null;
+  }
+
+  async function setFilterDropdownValue(drawer, labelTargets, desiredText, log) {
+    const inp = findInputBelowLabel(drawer, labelTargets);
+    if (!inp) return false;
+
+    const desiredNorm = normText(desiredText);
+    if (normText(inp.value) === desiredNorm) return true;
+
+    const wrap = inp.closest('.ms-combobox, .combo-box, .ms-dropdown, .ms-input') || inp.parentElement;
+    const trigger =
+      (wrap && wrap.querySelector('.btn-dropdown, .combo-actions, [class*="arrow"], [class*="icon-down"], .mi-arrow-dropdown')) ||
+      inp;
+
+    fireClick(trigger);
+    await sleep(280);
+
+    const options = Array.from(
+      document.querySelectorAll(
+        '.combobox-item, .ms-combobox-item, .combo-dropdown-panel tr, .combo-dropdown-panel li, .dropdown-item, [role="option"]'
+      )
+    ).filter((el) => !el.closest('#misa-vnp-panel') && isVisible(el));
+
+    let picked = false;
+    for (const opt of options) {
+      if (normText(opt.innerText || opt.textContent) === desiredNorm) {
+        fireClick(opt);
+        picked = true;
+        break;
+      }
+    }
+
+    if (!picked && !inp.readOnly) {
+      inp.focus();
+      setNativeInputValue(inp, desiredText);
+      await sleep(220);
+      inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true }));
+    }
+
+    await sleep(260);
+    if (log && normText(inp.value) === desiredNorm) {
+      log(`Bộ lọc: đặt "${labelTargets[0]}" → "${desiredText}".`);
+    }
+    return normText(inp.value) === desiredNorm;
+  }
+
+  async function setFilterDateInput(inp, dateStr) {
+    if (!inp) return false;
+    inp.focus();
+    if (typeof inp.select === 'function') inp.select();
+    await sleep(60);
+    setNativeInputValue(inp, dateStr);
+    await sleep(100);
+    inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true }));
+    inp.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true }));
+    inp.dispatchEvent(new Event('blur', { bubbles: true }));
+    await sleep(120);
+    return String(inp.value || '').trim().includes(dateStr);
+  }
+
+  function findFilterSubmitButton(drawer) {
+    const btns = Array.from(
+      drawer.querySelectorAll('button, [role="button"], .ms-button, [class*="ms-btn"]')
+    ).filter(isVisible);
+
+    // 1. Exact semantic match ("Lọc" / "Áp dụng")
+    for (const b of btns) {
+      const t = normText(b.innerText || b.textContent);
+      if (t === 'lọc' || t === 'loc' || t === 'áp dụng' || t === 'ap dung' || t === 'tìm kiếm') {
+        return b;
+      }
+    }
+
+    // 2. Fallback: bottom-right primary button (excluding "Đặt lại", "Hủy", "Đóng")
+    const bottomBtns = btns.filter((b) => {
+      const t = normText(b.innerText || b.textContent);
+      if (!t || t.includes('đặt lại') || t.includes('hủy') || t.includes('đóng') || t.includes('xóa')) return false;
+      const r = b.getBoundingClientRect();
+      return r.top > drawer.getBoundingClientRect().top + drawer.getBoundingClientRect().height * 0.6;
+    });
+    if (bottomBtns.length > 0) {
+      bottomBtns.sort((a, b) => b.getBoundingClientRect().right - a.getBoundingClientRect().right);
+      return bottomBtns[0];
+    }
+    return null;
+  }
+
+  function getActiveFilterBarText() {
+    const tableInfo = findVoucherTable();
+    const tableTop = tableInfo ? tableInfo.table.getBoundingClientRect().top : 260;
+    const chunks = [];
+    const els = Array.from(document.querySelectorAll('div, span, a')).filter((el) => {
+      if (el.closest('#misa-vnp-panel') || !isVisible(el) || el.children.length > 3) return false;
+      const r = el.getBoundingClientRect();
+      return r.top >= 40 && r.bottom <= tableTop + 8;
+    });
+    for (const el of els) {
+      const t = normText(el.innerText || el.textContent);
+      if (t && (t.includes('ngày hạch toán') || t.includes('tt thanh toán') || /\d{2}\/\d{2}\/\d{4}/.test(t))) {
+        chunks.push(t);
+      }
+    }
+    return chunks.join(' | ');
+  }
+
+  /**
+   * Automatically open MISA's "Bộ lọc" drawer, set Trạng thái ghi sổ = Tất cả,
+   * Trạng thái thanh toán = Tất cả, Thời gian = Tùy chọn, Từ ngày = Đến ngày = dateStr (DD/MM/YYYY),
+   * click "Lọc", and wait for the list table to reload!
+   */
+  async function applyMisaDateFilter(dateStr, opts, log) {
+    const cleanDate = normalizeDateStr(dateStr);
+    if (!cleanDate) {
+      throw new Error(`Định dạng ngày lọc không hợp lệ: "${dateStr}"`);
+    }
+    const ensureAllPayment = !opts || opts.allPaymentStatuses !== false;
+
+    // 1. Open "Bộ lọc" drawer if not already visible
+    let drawer = findFilterDrawer();
+    if (!drawer) {
+      const filterIcon = findToolbarIconButton('filter');
+      if (!filterIcon) {
+        throw new Error(
+          'Không tìm thấy biểu tượng phễu "Lọc" trên thanh công cụ MISA. Hãy đảm bảo đang ở màn hình Danh sách Bán hàng.'
+        );
+      }
+      if (log) log(`Mở Bộ lọc MISA để lọc ngày ${cleanDate}...`);
+      fireClick(filterIcon);
+      const deadline = Date.now() + 5000;
+      while (Date.now() < deadline) {
+        await sleep(150);
+        drawer = findFilterDrawer();
+        if (drawer) break;
+      }
+      if (!drawer) {
+        throw new Error('Đã bấm nút Lọc nhưng không nhận diện được bảng "Bộ lọc" MISA.');
+      }
+      await sleep(220);
+    }
+
+    // 2. Ensure "Trạng thái ghi sổ = Tất cả", "Trạng thái thanh toán = Tất cả", "Thời gian = Tùy chọn"
+    await setFilterDropdownValue(drawer, ['trạng thái ghi sổ', 'trang thai ghi so'], 'Tất cả', log);
+    if (ensureAllPayment) {
+      await setFilterDropdownValue(drawer, ['trạng thái thanh toán', 'trang thai thanh toan'], 'Tất cả', log);
+    }
+    await setFilterDropdownValue(drawer, ['thời gian', 'thoi gian'], 'Tùy chọn', log);
+
+    // 3. Fill Từ ngày & Đến ngày = cleanDate
+    const fromInp = findInputBelowLabel(drawer, ['từ ngày', 'tu ngay']);
+    const toInp = findInputBelowLabel(drawer, ['đến ngày', 'den ngay']);
+    if (!fromInp || !toInp) {
+      throw new Error('Không tìm thấy ô nhập "Từ ngày" / "Đến ngày" trong Bộ lọc MISA.');
+    }
+
+    const okFrom = await setFilterDateInput(fromInp, cleanDate);
+    const okTo = await setFilterDateInput(toInp, cleanDate);
+    if (!okFrom || !okTo) {
+      throw new Error(
+        `Điền ngày lọc thất bại (Từ ngày="${fromInp.value}", Đến ngày="${toInp.value}", kỳ vọng "${cleanDate}").`
+      );
+    }
+
+    // 4. Click "Lọc" submit button at bottom of drawer
+    const submitBtn = findFilterSubmitButton(drawer);
+    if (!submitBtn) {
+      throw new Error(
+        'Không tìm thấy nút xác nhận "Lọc" ở cuối bảng Bộ lọc. Hãy mở Bộ lọc rồi bấm nút "DOM" gửi mình kiểm tra.'
+      );
+    }
+
+    const prevSig = getTableFirstRowSignature(findVoucherTable());
+    const prevApiTs = lastApiCapture ? lastApiCapture.timestamp : 0;
+    if (log) log(`Áp dụng Bộ lọc ngày ${cleanDate} (Tất cả trạng thái thanh toán)...`);
+    fireClick(submitBtn);
+
+    // Wait for drawer to close and table to reload
+    const waitEnd = Date.now() + 10000;
+    while (Date.now() < waitEnd) {
+      await sleep(180);
+      await waitNoTableLoading(5000);
+      const drawerClosed = !findFilterDrawer();
+      const newSig = getTableFirstRowSignature(findVoucherTable());
+      const apiFresh = lastApiCapture && lastApiCapture.timestamp > prevApiTs;
+      const barTxt = getActiveFilterBarText();
+      if (drawerClosed && (barTxt.includes(cleanDate) || newSig !== prevSig || apiFresh)) {
+        break;
+      }
+    }
+
+    await waitNoTableLoading(6000);
+    await sleep(450);
+
+    // Verify filter chip reflects target date (if chip bar is visible)
+    const barAfter = getActiveFilterBarText();
+    if (barAfter && !barAfter.includes(cleanDate)) {
+      // Wait a tiny bit longer in case MISA chip updates asynchronously
+      await sleep(500);
+    }
+    return true;
+  }
+
+  /**
+   * Click MISA's Refresh ("Nạp / Làm mới" ↻) icon on the list toolbar and wait for reload.
+   */
+  async function refreshVoucherList(log) {
+    const refreshBtn = findToolbarIconButton('refresh');
+    const prevApiTs = lastApiCapture ? lastApiCapture.timestamp : 0;
+    if (refreshBtn) {
+      if (log) log('Bấm Làm mới (↻) trên MISA để nạp lại dữ liệu mới nhất...');
+      fireClick(refreshBtn);
+      await sleep(300);
+      await waitNoTableLoading(8000);
+      const waitApi = Date.now() + 2500;
+      while (Date.now() < waitApi) {
+        if (lastApiCapture && lastApiCapture.timestamp > prevApiTs) break;
+        await sleep(150);
+      }
+      await waitNoTableLoading(5000);
+      await sleep(350);
+      return true;
+    }
+    return false;
+  }
+
+  function captureFilterStructure() {
+    const drawer = findFilterDrawer();
+    const filterIcon = findToolbarIconButton('filter');
+    const refreshIcon = findToolbarIconButton('refresh');
+    const describe = (el) => {
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return {
+        tag: el.tagName,
+        cls: getElClassStr(el).slice(0, 80),
+        title: (el.getAttribute('title') || '').slice(0, 40),
+        text: (el.innerText || el.textContent || '').trim().slice(0, 40),
+        pos: `${Math.round(r.left)},${Math.round(r.top)},${Math.round(r.width)}x${Math.round(r.height)}`
+      };
+    };
+    return {
+      filterIcon: describe(filterIcon),
+      refreshIcon: describe(refreshIcon),
+      activeFilterBar: getActiveFilterBarText(),
+      drawerOpen: Boolean(drawer),
+      drawerSubmitBtn: drawer ? describe(findFilterSubmitButton(drawer)) : null,
+      drawerFromInput: drawer ? describe(findInputBelowLabel(drawer, ['từ ngày', 'tu ngay'])) : null,
+      drawerToInput: drawer ? describe(findInputBelowLabel(drawer, ['đến ngày', 'den ngay'])) : null
+    };
+  }
+
   root.MisaVnpReader = {
     getVoucherKey: getVoucherKey,
     getVoucherDisplayLabel: getVoucherDisplayLabel,
@@ -1278,6 +1737,9 @@
     peekVisibleTable: peekVisibleTable,
     rebindAndPaintHighlights: rebindAndPaintHighlights,
     setHighlightsFromSolution: setHighlightsFromSolution,
-    clearHighlights: clearHighlights
+    clearHighlights: clearHighlights,
+    applyMisaDateFilter: applyMisaDateFilter,
+    refreshVoucherList: refreshVoucherList,
+    captureFilterStructure: captureFilterStructure
   };
 })(window);

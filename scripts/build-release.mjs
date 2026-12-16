@@ -25,8 +25,10 @@ const EXTENSION_FILES = [
   'manifest.json',
   'page-hook.js',
   'solver.js',
+  'xlsx-lite.js',
   'misa-reader.js',
   'auto-editor.js',
+  'batch-runner.js',
   'recorder.js',
   'content.js',
   'styles.css'

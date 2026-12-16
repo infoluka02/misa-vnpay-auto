@@ -117,7 +117,9 @@
         maxChanges: 10,
         timeLimitMs: 5000,
         maxSolutions: 5,
-        excludedRefs: []
+        excludedRefs: [],
+        tolerance: 0,
+        allowComplement: true
       },
       options || {}
     );
@@ -216,12 +218,15 @@
 
     // Already exact or no mutable vouchers remaining
     if (needScaled === 0 || mutable.length === 0) {
+      const earlyTol = Math.max(0, toScaled(Number(opts.tolerance) || 0));
       return {
         ok: true,
         target: target,
         sumUnpaid: fromScaled(sumUnpaidScaled),
         initialNeed: fromScaled(needScaled),
         foundExact: needScaled === 0,
+        withinTolerance: Math.abs(needScaled) <= earlyTol,
+        usedComplement: false,
         timedOut: false,
         validCount: allValid.length,
         lockedCount: lockedItems.length,
@@ -262,6 +267,7 @@
     const timeLimitMs = Math.max(100, Number(opts.timeLimitMs) || 5000);
     const maxChanges = Math.min(n, Math.max(1, Number(opts.maxChanges) || 10));
     const maxSolutions = Math.max(1, Number(opts.maxSolutions) || 5);
+    const tolScaled = Math.max(0, toScaled(Number(opts.tolerance) || 0));
     let calls = 0;
     let timedOut = false;
 
@@ -331,6 +337,125 @@
     for (let k = 1; k <= maxChanges; k++) {
       timDelta(0, 0, k);
       if (foundExact || timedOut) break;
+      if (tolScaled > 0 && bestDiff <= tolScaled && nowMs() - startTime > Math.min(800, timeLimitMs * 0.4)) {
+        break;
+      }
+    }
+
+    // Complement (duality) search: when a day starts mostly/all Unpaid and >maxChanges vouchers
+    // must flip Unpaid -> Paid, search for a smaller subset of kKeep unpaid vouchers to KEEP!
+    let usedComplement = false;
+    if (!foundExact && bestDiff > tolScaled && opts.allowComplement !== false && needScaled < 0) {
+      const unpaidIndices = [];
+      let totalMutableUnpaid = 0;
+      for (let i = 0; i < n; i++) {
+        if (mutable[i].isUnpaid) {
+          unpaidIndices.push(i);
+          totalMutableUnpaid += mutable[i].scaledAmount;
+        }
+      }
+
+      let lockedUnpaidScaled = 0;
+      for (let i = 0; i < lockedItems.length; i++) {
+        if (lockedItems[i].isUnpaid) lockedUnpaidScaled += lockedItems[i].scaledAmount;
+      }
+
+      const keepTargetScaled = targetScaled - lockedUnpaidScaled;
+      const m = unpaidIndices.length;
+
+      if (m > maxChanges && keepTargetScaled >= 0 && keepTargetScaled <= totalMutableUnpaid) {
+        const makeFlipFromKeep = (keepMask) => {
+          const flips = new Array(n).fill(false);
+          for (let j = 0; j < m; j++) {
+            if (!keepMask[j]) flips[unpaidIndices[j]] = true;
+          }
+          return flips;
+        };
+
+        // Check kKeep = 0 (flip all mutable unpaid to Paid)
+        if (Math.abs(keepTargetScaled) < bestDiff) {
+          bestDiff = Math.abs(keepTargetScaled);
+          bestPick = makeFlipFromKeep(new Array(m).fill(false));
+          usedComplement = true;
+          if (bestDiff === 0) {
+            foundExact = true;
+            exactPicks.push(bestPick.slice());
+          }
+        }
+
+        if (!foundExact) {
+          const uAmts = unpaidIndices.map((idx) => mutable[idx].scaledAmount);
+          const suffixSum = new Array(m + 1).fill(0);
+          for (let j = m - 1; j >= 0; j--) {
+            suffixSum[j] = suffixSum[j + 1] + uAmts[j];
+          }
+
+          const compStart = nowMs();
+          const compLimitMs = Math.min(2500, timeLimitMs);
+          let compCalls = 0;
+          let compTimedOut = false;
+          const keepCurr = new Array(m).fill(false);
+          const maxKeep = Math.min(maxChanges, m - 1);
+
+          function searchKeep(idx, curSum, remK) {
+            if (compTimedOut) return;
+            if (foundExact && exactPicks.length >= maxSolutions) return;
+
+            compCalls++;
+            if ((compCalls & 4095) === 0 && nowMs() - compStart > compLimitMs) {
+              compTimedOut = true;
+              return;
+            }
+
+            if (remK === 0) {
+              const diff = Math.abs(keepTargetScaled - curSum);
+              if (diff === 0) {
+                const flips = makeFlipFromKeep(keepCurr);
+                const sig = 'C:' + keepCurr.map((b, j) => (b ? uAmts[j] : '')).filter(Boolean).join(',');
+                if (!exactSignatures.has(sig)) {
+                  exactSignatures.add(sig);
+                  exactPicks.push(flips);
+                  if (!foundExact) {
+                    bestDiff = 0;
+                    bestPick = flips.slice();
+                    foundExact = true;
+                    usedComplement = true;
+                  }
+                }
+              } else if (!foundExact && diff < bestDiff) {
+                bestDiff = diff;
+                bestPick = makeFlipFromKeep(keepCurr);
+                usedComplement = true;
+              }
+              return;
+            }
+
+            if (idx > m - remK) return;
+            const tol = foundExact ? 0 : bestDiff;
+            if (curSum + suffixSum[idx] < keepTargetScaled - tol) return;
+            if (curSum > keepTargetScaled + tol) return;
+
+            keepCurr[idx] = true;
+            searchKeep(idx + 1, curSum + uAmts[idx], remK - 1);
+            keepCurr[idx] = false;
+
+            if (compTimedOut || (foundExact && exactPicks.length >= maxSolutions)) return;
+
+            let nextIdx = idx + 1;
+            while (nextIdx < m && uAmts[nextIdx] === uAmts[idx]) {
+              nextIdx++;
+            }
+            searchKeep(nextIdx, curSum, remK);
+          }
+
+          for (let kKeep = 1; kKeep <= maxKeep; kKeep++) {
+            searchKeep(0, 0, kKeep);
+            if (foundExact || compTimedOut) break;
+            if (tolScaled > 0 && bestDiff <= tolScaled && nowMs() - compStart > 600) break;
+          }
+          if (compTimedOut && !foundExact) timedOut = true;
+        }
+      }
     }
 
     const pickSets = foundExact ? exactPicks : [bestPick];
@@ -344,6 +469,8 @@
       sumUnpaid: fromScaled(sumUnpaidScaled),
       initialNeed: fromScaled(needScaled),
       foundExact: foundExact,
+      withinTolerance: bestDiff <= tolScaled,
+      usedComplement: usedComplement,
       timedOut: timedOut,
       validCount: allValid.length,
       lockedCount: lockedItems.length,
