@@ -1,7 +1,9 @@
 # Project Context — MISA VNPay Auto Reconcile (Chrome Extension)
 
 > **Origin conversation:** [Tự Động Hóa Đối Chiếu Misa](conversation://e0edfa95-5edd-445b-9ca5-9b605e9bed81)
-> **Current version:** `v1.7.0`
+> **Current version:** `v1.8.0`
+> **Repository:** https://github.com/infoluka02/misa-vnpay-auto
+> **Update Server (GitHub Pages):** https://infoluka02.github.io/misa-vnpay-auto/
 
 ## Mục tiêu nghiệp vụ
 Tự động hóa quy trình đối chiếu tiền VNPay cuối ngày trên **MISA AMIS Kế toán** (`https://actapp.misa.vn/app/SA/SAVoucher`), thay thế quy trình copy ra Excel + chạy macro VBA `TimGiaoDichGanNhat_FSEL`:
