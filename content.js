@@ -26,7 +26,7 @@
       chrome.runtime &&
       typeof chrome.runtime.getManifest === 'function' &&
       chrome.runtime.getManifest().version) ||
-    '2.2.9';
+    '2.2.10';
 
   const vKey = (v) => (reader && typeof reader.getVoucherKey === 'function' ? reader.getVoucherKey(v) : '');
   const vLabel = (v) =>
@@ -144,7 +144,8 @@
       <div class="mvnp-header-actions">
         <button class="mvnp-header-pill" id="mvnp-btn-history" type="button" title="Lịch sử phương án đã lưu theo từng ngày">📅 0</button>
         <button class="mvnp-header-pill" id="mvnp-btn-settings" type="button" title="Cài đặt số ô chuyển & TK công nợ">⚙ TK 1388</button>
-        <button class="mvnp-icon-btn" id="mvnp-btn-minimize" title="Thu gọn">—</button>
+        <button class="mvnp-icon-btn" id="mvnp-btn-expand" type="button" title="Mở rộng / Thu hẹp chiều ngang cửa sổ">⬌</button>
+        <button class="mvnp-icon-btn" id="mvnp-btn-minimize" title="Thu gọn thành bong bóng nổi">—</button>
       </div>
     </div>
 
@@ -439,6 +440,7 @@
   const elLockedBox = panel.querySelector('#mvnp-locked-box');
   const elSettingsDrawer = panel.querySelector('#mvnp-settings-drawer');
   const elBtnSettings = panel.querySelector('#mvnp-btn-settings');
+  const elBtnExpand = panel.querySelector('#mvnp-btn-expand');
   const elMaxChanges = panel.querySelector('#mvnp-max-changes');
   const elDebtAcc = panel.querySelector('#mvnp-debt-acc');
   const elBtnSolve = panel.querySelector('#mvnp-btn-solve');
@@ -1983,6 +1985,29 @@
         setTimeout(() => {
           elBtnCopyLog.textContent = orig;
         }, 1500);
+      } catch (_) {}
+    });
+  }
+
+  const WIDE_MODE_KEY = 'mvnp_wide_mode_v1';
+  function applyWideMode(isWide) {
+    panel.classList.toggle('mvnp-wide', Boolean(isWide));
+    if (elBtnExpand) {
+      elBtnExpand.textContent = isWide ? '➡⬅' : '⬌';
+      elBtnExpand.title = isWide ? 'Thu hẹp về 430px' : 'Mở rộng chiều ngang lên 620px';
+    }
+  }
+  try {
+    if (localStorage.getItem(WIDE_MODE_KEY) === '1') {
+      applyWideMode(true);
+    }
+  } catch (_) {}
+  if (elBtnExpand) {
+    elBtnExpand.addEventListener('click', () => {
+      const nextWide = !panel.classList.contains('mvnp-wide');
+      applyWideMode(nextWide);
+      try {
+        localStorage.setItem(WIDE_MODE_KEY, nextWide ? '1' : '0');
       } catch (_) {}
     });
   }
