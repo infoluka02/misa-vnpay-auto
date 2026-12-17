@@ -433,6 +433,8 @@
             if (idx > m - remK) return;
             const tol = foundExact ? 0 : bestDiff;
             if (curSum + suffixSum[idx] < keepTargetScaled - tol) return;
+            if (curSum + remK * uAmts[idx] < keepTargetScaled - tol) return;
+            if (curSum + remK * uAmts[m - 1] > keepTargetScaled + tol) return;
             if (curSum > keepTargetScaled + tol) return;
 
             keepCurr[idx] = true;
@@ -536,6 +538,8 @@
           if (idx > mp - remK) return;
           const tol = foundExact ? 0 : bestDiff;
           if (curSum + suffixSum[idx] < keepPaidTargetScaled - tol) return;
+          if (curSum + remK * pAmts[idx] < keepPaidTargetScaled - tol) return;
+          if (curSum + remK * pAmts[mp - 1] > keepPaidTargetScaled + tol) return;
           if (curSum > keepPaidTargetScaled + tol) return;
 
           keepCurr[idx] = true;

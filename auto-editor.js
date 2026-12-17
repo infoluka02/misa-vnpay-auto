@@ -1150,23 +1150,30 @@
     if (labels.length === 0) return false;
 
     const lbl = labels[0];
-    const wrap = lbl.closest('label, .ms-switch, .switch-box, .flex, div') || lbl.parentElement;
+    const wrap =
+      lbl.closest('.ms-switch, label, .switch-box') ||
+      (lbl.parentElement &&
+        lbl.parentElement.querySelector('input[type="checkbox"], [role="switch"], .ms-switch'))
+        ? lbl.parentElement
+        : (lbl.parentElement && lbl.parentElement.parentElement) || lbl.parentElement;
     if (!wrap) return false;
 
     const cb = wrap.querySelector('input[type="checkbox"]');
     const sw = wrap.querySelector('[role="switch"], .ms-switch, .switch');
+    const swCls = sw ? String(sw.className || '').toLowerCase() : '';
+    const wrapCls = String(wrap.className || '').toLowerCase();
     const isOn = cb
       ? Boolean(cb.checked)
       : sw
         ? sw.getAttribute('aria-checked') === 'true' ||
-          String(sw.className || '').toLowerCase().includes('active') ||
-          String(sw.className || '').toLowerCase().includes('checked')
-        : false;
+          swCls.includes('active') ||
+          swCls.includes('checked')
+        : wrapCls.includes('active') || wrapCls.includes('checked');
 
     if (!isOn) {
       log('Bật công tắc "Hiển thị tài khoản" để hiện cột TK công nợ...');
       fireClick(sw || cb || lbl);
-      await sleep(350);
+      await sleep(500);
       return true;
     }
     return false;
@@ -1540,13 +1547,14 @@
       return null;
     };
 
-    let grid = scanTables();
+    // Wait briefly for MISA to render the "TK công nợ" column after switching to Chưa thu tiền
+    let grid = await waitFor(() => scanTables(), 2500, 150);
     if (grid) return grid;
 
-    // If debt account column is hidden, try turning on "Hiển thị tài khoản" switch at bottom-left
+    // If debt account column is still hidden, try turning on "Hiển thị tài khoản" switch at bottom-left
     const toggled = await ensureShowAccountToggleOn(detail, log);
     if (toggled) {
-      grid = scanTables();
+      grid = await waitFor(() => scanTables(), 3500, 150);
       if (grid) return grid;
     }
 
