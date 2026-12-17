@@ -52,11 +52,70 @@
 }
 
 #misa-vnp-panel.mvnp-wide {
-  width: 620px;
+  width: 760px;
+}
+
+.mvnp-main-grid {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+}
+
+#misa-vnp-panel.mvnp-wide .mvnp-main-grid {
+  display: grid;
+  grid-template-columns: 345px minmax(0, 1fr);
+  grid-template-rows: auto 1fr;
+  align-items: start;
+  overflow-y: auto;
+}
+
+#misa-vnp-panel.mvnp-wide #mvnp-single-top {
+  grid-column: 1;
+  grid-row: 1;
+  border-bottom: none;
+}
+
+#misa-vnp-panel.mvnp-wide #mvnp-dock-section {
+  grid-column: 1;
+  grid-row: 2;
+  border-top: 1px solid #e2e8f0;
+}
+
+#misa-vnp-panel.mvnp-wide #mvnp-mid-section {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  border-left: 1px solid #e2e8f0;
+  max-height: calc(100vh - 180px);
+  overflow-y: auto;
+  align-self: stretch;
+}
+
+#misa-vnp-panel.mvnp-wide #mvnp-batch-view {
+  grid-column: 1 / -1;
+  grid-row: 1;
+  display: grid;
+  grid-template-columns: 345px minmax(0, 1fr);
+  gap: 7px 12px;
+  align-items: start;
+  overflow: visible;
+}
+
+#misa-vnp-panel.mvnp-wide #mvnp-batch-view > *:not(#mvnp-batch-queue-wrap) {
+  grid-column: 1;
+}
+
+#misa-vnp-panel.mvnp-wide #mvnp-batch-queue-wrap {
+  grid-column: 2;
+  grid-row: 1 / span 8;
+  border-left: 1px solid #e2e8f0;
+  padding-left: 12px;
 }
 
 #misa-vnp-panel.mvnp-wide .mvnp-batch-list {
-  max-height: 260px;
+  max-height: calc(100vh - 280px);
+  min-height: 210px;
 }
 
 #misa-vnp-panel.mvnp-wide .mvnp-log-box {

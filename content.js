@@ -26,7 +26,7 @@
       chrome.runtime &&
       typeof chrome.runtime.getManifest === 'function' &&
       chrome.runtime.getManifest().version) ||
-    '2.2.10';
+    '2.2.11';
 
   const vKey = (v) => (reader && typeof reader.getVoucherKey === 'function' ? reader.getVoucherKey(v) : '');
   const vLabel = (v) =>
@@ -199,7 +199,8 @@
       <div id="mvnp-update-box" style="display:none;"></div>
     </div>
 
-    <div class="mvnp-top-section" id="mvnp-single-top">
+    <div class="mvnp-main-grid">
+      <div class="mvnp-top-section" id="mvnp-single-top">
       <div id="mvnp-batch-live-bar" style="display:none;"></div>
       <div class="mvnp-row">
         <input
@@ -358,6 +359,7 @@
         </div>
         <div id="mvnp-log-box" class="mvnp-log" style="display:none;"></div>
       </div>
+    </div>
     </div>
 
     <div class="mvnp-footer-tools">
@@ -1994,7 +1996,7 @@
     panel.classList.toggle('mvnp-wide', Boolean(isWide));
     if (elBtnExpand) {
       elBtnExpand.textContent = isWide ? '➡⬅' : '⬌';
-      elBtnExpand.title = isWide ? 'Thu hẹp về 430px' : 'Mở rộng chiều ngang lên 620px';
+      elBtnExpand.title = isWide ? 'Thu hẹp về 1 cột (430px)' : 'Mở rộng 2 cột: chi tiết & danh sách sang bên phải (760px)';
     }
   }
   try {
