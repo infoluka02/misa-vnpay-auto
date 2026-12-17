@@ -1,4 +1,4 @@
-# ⚡ MISA VNPay Auto — Chrome / Edge Extension (`v2.2`)
+# ⚡ MISA VNPay Auto — Chrome / Edge Extension (`v2.2.12`)
 
 Tự động đối chiếu tổng tiền VNPay cuối ngày trực tiếp trên **MISA AMIS Kế toán** (`https://actapp.misa.vn/app/SA/SAVoucher`) và hỗ trợ tự động sửa phiếu đúng quy trình:
 
@@ -35,6 +35,7 @@ Tự động đối chiếu tổng tiền VNPay cuối ngày trực tiếp trên
 
 1. Trên MISA (`actapp.misa.vn/app/SA/SAVoucher`), lọc đúng **Ngày hạch toán** cần đối chiếu *(nên để `Số dòng/trang: 100` cho nhanh; nếu nhiều hơn 1 trang, Extension tự lật qua tất cả các trang để quét đủ 100%)*.
 2. Bấm nút **⚡ VNPay Đối chiếu** *(có thể kéo thả nút đến vị trí bất kỳ trên màn hình — không che nút `Bỏ ghi`/`Ghi sổ`/`Cất` của MISA)*.
+   - Bấm nút **`⬌`** trên thanh tiêu đề để **mở rộng giao diện 2 cột (`790px`)**: cột trái giữ phần điều khiển tổng quát & Nhật ký, cột phải hiển thị danh sách hóa đơn / danh sách ngày rộng rãi; bấm **`—`** bất kỳ lúc nào để thu gọn thành bong bóng nổi.
 3. Nhập **Tổng tiền VNPay cuối ngày** (VD `2.833.025` hoặc `2833025`) → bấm **Tìm ngay**.
 4. Xem kết quả tô màu trực tiếp trên bảng MISA *(bảng màu tương phản cao, thân thiện người mù màu)*:
    - **Vàng tươi:** Giữ nguyên `Chưa thanh toán`.
@@ -52,10 +53,11 @@ Tự động đối chiếu tổng tiền VNPay cuối ngày trực tiếp trên
    - **Dừng khẩn cấp bất kỳ lúc nào:** Bấm phím **`ESC`** trên bàn phím hoặc nút **`🛑 Dừng (ESC)`**.
    - **Nối tiếp bước đang làm tay dở:** Nếu bạn đang tự mở phiếu và bấm tay dở bước (`Bỏ ghi`, `Sửa`, `Cất`...), mở panel và bấm **`▶ Tiếp tục bước dở`** trong khung xanh `📂 Đang mở: HĐ ...` để bot làm nốt phần còn lại.
    - **Phiếu không bỏ ghi được (đã có phát sinh `<Thu tiền>`):** Bot tự bấm `Không`, đóng phiếu, thêm vào **`🔒 Đã loại (không sửa)`** và **tự tìm phương án thay thế** bằng các đơn khác *(hoặc bạn tự bấm nút **`🔒`** ngay trên từng thẻ phiếu)*.
-7. **Chạy tự động theo danh sách nhiều ngày (Tab `📋 Theo danh sách` — mới ở `v2.0`):**
+7. **Chạy tự động theo danh sách nhiều ngày (Tab `📋 Theo danh sách` — mới ở `v2.0`–`v2.2`):**
    - Chuyển sang tab **`📋 Theo danh sách`**, bấm **`📂 Tải Excel (.xlsx / .csv)`** *(hoặc **`📋 Dán bảng`** trực tiếp từ Excel)*: hỗ trợ cả file Excel gốc đầy đủ cột (tự nhận cột `Ngày`, cột `Tổng VNP và các sàn trả về`, tự bỏ chọn các dòng đã ghi `ok`) lẫn file gọn 2 cột (`Ngày`, `Mục tiêu`).
-   - Cấu hình **ngưỡng lệch chấp nhận** (mặc định `≤ 1.000đ`) và chọn chế độ **Tự động sửa & Check lại** *(hoặc **Chỉ đối chiếu không sửa**)* → bấm **`⚡ Chạy tự động & check lại`**.
-   - Với mỗi ngày đã chọn, bot tự mở **`Bộ lọc`** MISA (`Trạng thái thanh toán = Tất cả`, `Từ ngày = Đến ngày`), quét toàn bộ hóa đơn, **đồng bộ trực tiếp toàn bộ thẻ hóa đơn & tiến độ sang tab `⚡ 1 ngày`** *(có nút bật/tắt `👁 Tự mở tab 1 ngày` và nút `👁` trên từng dòng ngày để bạn vừa xem trực tiếp thao tác, vừa bấm **`🛑 Dừng`** can thiệp thêm/bớt/khóa phiếu ngay trên ngày đó nếu cần)*, tự sửa & ghi sổ, tự bấm **Làm mới (`↻`)** check lại tổng `Chưa TT` thực tế rồi chuyển sang ngày kế tiếp.
+   - **Chọn ngày hàng loạt cực nhanh:** Dùng dropdown **`Tháng...`** (chọn nhanh cả tháng), nhập khoảng **`Từ DD/MM → Đến DD/MM`** rồi bấm **`✓ Chọn`** (có ô tick **`Trừ "ok"`**), hoặc giữ **`Shift + Click`** trên checkbox để chọn liền một đoạn.
+   - Cấu hình **ngưỡng lệch chấp nhận** (mặc định `≤ 5.000đ` / `1.000đ`) và chọn chế độ **Tự động sửa & Check lại** *(hoặc **Chỉ đối chiếu không sửa**)* → bấm **`⚡ Chạy tự động & check lại`**.
+   - Với mỗi ngày đã chọn, bot tự mở **`Bộ lọc`** MISA (`Trạng thái thanh toán = Tất cả`, `Từ ngày = Đến ngày`), quét toàn bộ hóa đơn, **tự bật công tắc `Hiển thị tài khoản`** khi cần sửa `1388`, **đồng bộ trực tiếp toàn bộ thẻ hóa đơn & tiến độ sang tab `⚡ 1 ngày`** *(có nút bật/tắt `👁 Tự mở tab 1 ngày` và nút `👁` trên từng dòng ngày để bạn vừa xem trực tiếp thao tác, vừa bấm **`🛑 Dừng`** can thiệp thêm/bớt/khóa phiếu ngay trên ngày đó nếu cần)*, tự sửa & ghi sổ, tự bấm **Làm mới (`↻`)** check lại tổng `Chưa TT` thực tế rồi chuyển sang ngày kế tiếp.
    - Cuối phiên tự động tải về file **Báo cáo Excel (`.xlsx`)** gồm 2 sheet: `BaoCao_TongHop` *(Ngày, Mục tiêu, Chưa TT trước/sau sửa, Lệch cuối, Kết quả tô màu, Số HĐ & DS Số hóa đơn đã sửa, Ghi chú lỗi)* và `ChiTiet_HoaDon`.
 
 ---
