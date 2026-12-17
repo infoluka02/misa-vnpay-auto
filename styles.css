@@ -52,7 +52,7 @@
 }
 
 #misa-vnp-panel.mvnp-wide {
-  width: 760px;
+  width: 790px;
 }
 
 .mvnp-main-grid {
@@ -65,8 +65,8 @@
 
 #misa-vnp-panel.mvnp-wide .mvnp-main-grid {
   display: grid;
-  grid-template-columns: 345px minmax(0, 1fr);
-  grid-template-rows: auto 1fr;
+  grid-template-columns: 350px minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
   align-items: start;
   overflow-y: auto;
 }
@@ -87,39 +87,59 @@
   grid-column: 2;
   grid-row: 1 / span 2;
   border-left: 1px solid #e2e8f0;
-  max-height: calc(100vh - 180px);
+  max-height: calc(100vh - 175px);
   overflow-y: auto;
   align-self: stretch;
 }
 
-#misa-vnp-panel.mvnp-wide #mvnp-batch-view {
+#misa-vnp-panel.mvnp-wide.mvnp-mode-batch .mvnp-main-grid {
+  grid-template-rows: auto auto;
+}
+
+#misa-vnp-panel.mvnp-wide.mvnp-mode-batch #mvnp-batch-view {
   grid-column: 1 / -1;
-  grid-row: 1;
-  display: grid;
-  grid-template-columns: 345px minmax(0, 1fr);
+  grid-row: 1 / span 2;
+  display: grid !important;
+  grid-template-columns: 350px minmax(0, 1fr);
   gap: 7px 12px;
   align-items: start;
   overflow: visible;
 }
 
-#misa-vnp-panel.mvnp-wide #mvnp-batch-view > *:not(#mvnp-batch-queue-wrap) {
+#misa-vnp-panel.mvnp-wide.mvnp-mode-batch #mvnp-batch-view > *:not(#mvnp-batch-queue-wrap) {
   grid-column: 1;
 }
 
-#misa-vnp-panel.mvnp-wide #mvnp-batch-queue-wrap {
+#misa-vnp-panel.mvnp-wide.mvnp-mode-batch #mvnp-batch-queue-wrap {
   grid-column: 2;
-  grid-row: 1 / span 8;
+  grid-row: 1 / span 10;
   border-left: 1px solid #e2e8f0;
   padding-left: 12px;
 }
 
+#misa-vnp-panel.mvnp-wide.mvnp-mode-batch #mvnp-dock-section {
+  grid-column: 1;
+  grid-row: 2;
+  margin-top: 4px;
+  z-index: 2;
+}
+
 #misa-vnp-panel.mvnp-wide .mvnp-batch-list {
   max-height: calc(100vh - 280px);
-  min-height: 210px;
+  min-height: 240px;
 }
 
 #misa-vnp-panel.mvnp-wide .mvnp-log-box {
   max-height: 150px;
+}
+
+#misa-vnp-panel.mvnp-wide .mvnp-item-card {
+  padding: 5px 8px;
+}
+
+#misa-vnp-panel.mvnp-wide .mvnp-item-card .mvnp-tag {
+  font-size: 10px;
+  padding: 1px 5px;
 }
 
 #misa-vnp-panel.hidden,
@@ -941,7 +961,7 @@ tr.mvnp-hl-focus td {
 }
 
 .mvnp-batch-date-input {
-  width: 72px;
+  width: 78px;
   font-size: 11px;
   padding: 2px 5px;
   border: 1px solid #cbd5e1;

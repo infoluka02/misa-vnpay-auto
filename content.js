@@ -26,7 +26,7 @@
       chrome.runtime &&
       typeof chrome.runtime.getManifest === 'function' &&
       chrome.runtime.getManifest().version) ||
-    '2.2.11';
+    '2.2.12';
 
   const vKey = (v) => (reader && typeof reader.getVoucherKey === 'function' ? reader.getVoucherKey(v) : '');
   const vLabel = (v) =>
@@ -1577,12 +1577,12 @@
                   </label>
                   <span class="mvnp-amount">${esc(solver.formatMoneyVND(ch.amount))}</span>
                 </div>
-                <div class="mvnp-row" style="justify-content:space-between;flex-wrap:wrap;">
-                  <div style="display:flex;gap:4px;align-items:center;flex-wrap:wrap;">
+                <div class="mvnp-row" style="justify-content:space-between;flex-wrap:nowrap;gap:4px;">
+                  <div style="display:flex;gap:3px;align-items:center;flex-wrap:wrap;min-width:0;">
                     ${tagHtml}
                     ${doneHtml}
                   </div>
-                  <div style="display:flex;gap:3px;">
+                  <div style="display:flex;gap:3px;flex-shrink:0;">
                     <button
                       type="button"
                       class="mvnp-btn mvnp-btn-secondary mvnp-btn-xs mvnp-item-action-btn mvnp-btn-lock"
@@ -2297,6 +2297,7 @@
   function switchPanelTab(mode) {
     batchState.mode = mode === 'batch' ? 'batch' : 'single';
     const isBatch = batchState.mode === 'batch';
+    panel.classList.toggle('mvnp-mode-batch', isBatch);
     elTabSingle.classList.toggle('active', !isBatch);
     elTabBatch.classList.toggle('active', isBatch);
     elSingleTop.style.display = isBatch ? 'none' : '';
