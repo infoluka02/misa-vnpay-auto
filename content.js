@@ -26,7 +26,7 @@
       chrome.runtime &&
       typeof chrome.runtime.getManifest === 'function' &&
       chrome.runtime.getManifest().version) ||
-    '2.2.0';
+    '2.2.1';
 
   const vKey = (v) => (reader && typeof reader.getVoucherKey === 'function' ? reader.getVoucherKey(v) : '');
   const vLabel = (v) =>
@@ -296,6 +296,20 @@
             <button type="button" id="mvnp-batch-sel-none" class="mvnp-btn mvnp-btn-secondary mvnp-btn-xs">Bỏ chọn</button>
           </div>
         </div>
+        <div class="mvnp-batch-range-bar">
+          <select id="mvnp-batch-month" class="mvnp-batch-select" style="width:94px;font-size:11px;padding:2px 4px;" title="Chọn nhanh theo tháng">
+            <option value="">Tháng...</option>
+          </select>
+          <input id="mvnp-batch-from" class="mvnp-batch-date-input" type="text" placeholder="Từ DD/MM" title="Ví dụ: 14/07 hoặc 14/07/2026" />
+          <span style="color:#64748b;font-size:10px;">→</span>
+          <input id="mvnp-batch-to" class="mvnp-batch-date-input" type="text" placeholder="Đến DD/MM" title="Ví dụ: 31/07 hoặc 31/07/2026" />
+          <button type="button" id="mvnp-batch-sel-range" class="mvnp-btn mvnp-btn-secondary mvnp-btn-xs" title="Chỉ chọn các ngày trong khoảng Từ → Đến">✓ Chọn</button>
+          <label style="display:flex;align-items:center;gap:3px;font-size:10.5px;color:#334155;cursor:pointer;" title="Bỏ qua ngày đã ghi ok hoặc đã khớp">
+            <input id="mvnp-batch-skip-ok" type="checkbox" checked />
+            <span>Trừ &quot;ok&quot;</span>
+          </label>
+        </div>
+        <div class="mvnp-batch-hint">Mẹo: Chọn Tháng / Từ–Đến, hoặc giữ <strong>Shift + Click</strong> để chọn cả đoạn.</div>
         <div id="mvnp-batch-list" class="mvnp-batch-list"></div>
       </div>
 
@@ -406,6 +420,11 @@
   const elBatchSelPending = panel.querySelector('#mvnp-batch-sel-pending');
   const elBatchSelAll = panel.querySelector('#mvnp-batch-sel-all');
   const elBatchSelNone = panel.querySelector('#mvnp-batch-sel-none');
+  const elBatchMonth = panel.querySelector('#mvnp-batch-month');
+  const elBatchFrom = panel.querySelector('#mvnp-batch-from');
+  const elBatchTo = panel.querySelector('#mvnp-batch-to');
+  const elBatchSelRange = panel.querySelector('#mvnp-batch-sel-range');
+  const elBatchSkipOk = panel.querySelector('#mvnp-batch-skip-ok');
   const elBatchList = panel.querySelector('#mvnp-batch-list');
   const elBatchActions = panel.querySelector('#mvnp-batch-actions');
   const elBatchBtnRun = panel.querySelector('#mvnp-batch-btn-run');
@@ -2227,6 +2246,7 @@
     rows: [],
     analysis: null,
     items: [],
+    lastClickedIdx: -1,
     lastReport: null // { summaryRows, detailRows, savedAt }
   };
 
@@ -2393,12 +2413,23 @@
       .join('');
 
     elBatchList.querySelectorAll('.mvnp-batch-cb').forEach((cb) => {
-      cb.addEventListener('change', () => {
+      cb.addEventListener('click', (ev) => {
         const idx = Number(cb.getAttribute('data-idx'));
-        if (batchState.items[idx]) {
-          batchState.items[idx].selected = cb.checked;
-          updateBatchRunLabel();
+        if (!batchState.items[idx]) return;
+        const checked = cb.checked;
+        if (ev.shiftKey && batchState.lastClickedIdx >= 0 && batchState.lastClickedIdx < batchState.items.length) {
+          const lo = Math.min(batchState.lastClickedIdx, idx);
+          const hi = Math.max(batchState.lastClickedIdx, idx);
+          for (let i = lo; i <= hi; i += 1) {
+            batchState.items[i].selected = checked;
+            const peerCb = elBatchList.querySelector(`.mvnp-batch-cb[data-idx="${i}"]`);
+            if (peerCb) peerCb.checked = checked;
+          }
+        } else {
+          batchState.items[idx].selected = checked;
         }
+        batchState.lastClickedIdx = idx;
+        updateBatchRunLabel();
       });
     });
 
@@ -2448,7 +2479,77 @@
         `✅ Đã nạp <strong>${batchState.items.length} ngày</strong> (chọn sẵn <strong>${selCount} ngày chưa OK</strong>${skippedOk > 0 ? `, tự bỏ qua ${skippedOk} ngày đã ghi "ok"` : ''}). Kiểm tra ngày DD/MM/YYYY bên dưới rồi bấm Chạy!`
       );
     }
+    batchState.lastClickedIdx = -1;
+    populateBatchMonthOptions();
     renderBatchList();
+  }
+
+  function dateKeyToNum(dateKey) {
+    const m = String(dateKey || '').trim().match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
+    if (!m) return null;
+    return Number(m[3]) * 10000 + Number(m[2]) * 100 + Number(m[1]);
+  }
+
+  function getDefaultListYear() {
+    for (const it of batchState.items) {
+      const m = String(it.dateKey || '').match(/(\d{4})$/);
+      if (m) return Number(m[1]);
+    }
+    return new Date().getFullYear();
+  }
+
+  function parseFlexibleDateNum(raw, fallbackYear) {
+    const s = String(raw || '').trim();
+    if (!s) return null;
+    let m = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
+    if (m) {
+      return Number(m[3]) * 10000 + Number(m[2]) * 100 + Number(m[1]);
+    }
+    m = s.match(/^(\d{1,2})[\/\-](\d{1,2})(?:[\/\-](\d{2}))?$/);
+    if (m) {
+      const yr = m[3] ? 2000 + Number(m[3]) : fallbackYear;
+      return yr * 10000 + Number(m[2]) * 100 + Number(m[1]);
+    }
+    return null;
+  }
+
+  function populateBatchMonthOptions() {
+    if (!elBatchMonth) return;
+    const monthCounts = new Map();
+    for (const it of batchState.items) {
+      const m = String(it.dateKey || '').match(/^(\d{1,2})\/(\d{2})\/(\d{4})$/);
+      if (!m) continue;
+      const key = `${m[2]}/${m[3]}`;
+      monthCounts.set(key, (monthCounts.get(key) || 0) + 1);
+    }
+    const entries = Array.from(monthCounts.entries()).sort((a, b) => {
+      const [ma, ya] = a[0].split('/').map(Number);
+      const [mb, yb] = b[0].split('/').map(Number);
+      return ya !== yb ? ya - yb : ma - mb;
+    });
+    elBatchMonth.innerHTML = ['<option value="">Tháng...</option>']
+      .concat(entries.map(([k, cnt]) => `<option value="${esc(k)}">T${esc(k)} (${cnt})</option>`))
+      .join('');
+    elBatchFrom.value = '';
+    elBatchTo.value = '';
+  }
+
+  function applyBatchRangeSelection(fromNum, toNum) {
+    const skipOk = elBatchSkipOk ? Boolean(elBatchSkipOk.checked) : true;
+    let matched = 0;
+    batchState.items.forEach((it) => {
+      const n = dateKeyToNum(it.dateKey);
+      const inRange =
+        n !== null &&
+        (fromNum === null || n >= fromNum) &&
+        (toNum === null || n <= toNum);
+      const isOkDone = it.markedOk || it.status === 'ok_existing' || it.status === 'ok_fixed';
+      const shouldSelect = inRange && (!skipOk || !isOkDone);
+      it.selected = shouldSelect;
+      if (shouldSelect) matched += 1;
+    });
+    renderBatchList();
+    return matched;
   }
 
   function populateBatchConfigForRows(rows) {
@@ -2580,6 +2681,70 @@
       it.selected = false;
     });
     renderBatchList();
+  });
+
+  if (elBatchMonth) {
+    elBatchMonth.addEventListener('change', () => {
+      const val = elBatchMonth.value;
+      if (!val) return;
+      const [mm, yyyy] = val.split('/').map(Number);
+      const inMonth = batchState.items
+        .map((it) => ({ item: it, num: dateKeyToNum(it.dateKey) }))
+        .filter((x) => {
+          if (x.num === null) return false;
+          const y = Math.floor(x.num / 10000);
+          const m = Math.floor((x.num % 10000) / 100);
+          return y === yyyy && m === mm;
+        })
+        .sort((a, b) => a.num - b.num);
+      if (inMonth.length === 0) return;
+      elBatchFrom.value = inMonth[0].item.dateKey;
+      elBatchTo.value = inMonth[inMonth.length - 1].item.dateKey;
+      const count = applyBatchRangeSelection(inMonth[0].num, inMonth[inMonth.length - 1].num);
+      setBatchStatus(
+        'info',
+        `📅 Đã chọn <strong>${count} ngày</strong> trong tháng <strong>${esc(val)}</strong>${elBatchSkipOk.checked ? ' (đã trừ ngày "ok")' : ''}.`
+      );
+    });
+  }
+
+  function handleSelectRangeClick() {
+    const yr = getDefaultListYear();
+    const rawFrom = elBatchFrom.value.trim();
+    const rawTo = elBatchTo.value.trim();
+    if (!rawFrom && !rawTo) {
+      setBatchStatus('warn', '⚠️ Nhập ít nhất 1 ô <strong>Từ</strong> hoặc <strong>Đến</strong> (ví dụ 14/07 → 31/07).');
+      return;
+    }
+    let fromNum = rawFrom ? parseFlexibleDateNum(rawFrom, yr) : null;
+    let toNum = rawTo ? parseFlexibleDateNum(rawTo, yr) : null;
+    if ((rawFrom && fromNum === null) || (rawTo && toNum === null)) {
+      setBatchStatus('warn', '⚠️ Định dạng ngày chưa đúng. Dùng <strong>DD/MM</strong> hoặc <strong>DD/MM/YYYY</strong>.');
+      return;
+    }
+    if (fromNum !== null && toNum !== null && fromNum > toNum) {
+      const tmp = fromNum;
+      fromNum = toNum;
+      toNum = tmp;
+    }
+    const count = applyBatchRangeSelection(fromNum, toNum);
+    setBatchStatus(
+      'info',
+      `📅 Đã chọn <strong>${count} ngày</strong> trong khoảng đã nhập${elBatchSkipOk.checked ? ' (đã trừ ngày "ok")' : ''}.`
+    );
+  }
+
+  if (elBatchSelRange) {
+    elBatchSelRange.addEventListener('click', handleSelectRangeClick);
+  }
+  [elBatchFrom, elBatchTo].forEach((inp) => {
+    if (!inp) return;
+    inp.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter') {
+        ev.preventDefault();
+        handleSelectRangeClick();
+      }
+    });
   });
 
   function renderBatchLiveBar() {

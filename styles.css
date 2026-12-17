@@ -857,6 +857,39 @@ tr.mvnp-hl-focus td {
   flex-wrap: wrap;
 }
 
+.mvnp-batch-range-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  padding: 4px 6px;
+}
+
+.mvnp-batch-date-input {
+  width: 72px;
+  font-size: 11px;
+  padding: 2px 5px;
+  border: 1px solid #cbd5e1;
+  border-radius: 5px;
+  background: #ffffff;
+  color: #0f172a;
+  box-sizing: border-box;
+}
+
+.mvnp-batch-date-input:focus {
+  outline: none;
+  border-color: #0f766e;
+}
+
+.mvnp-batch-hint {
+  font-size: 10px;
+  color: #64748b;
+  line-height: 1.2;
+}
+
 .mvnp-batch-list {
   display: flex;
   flex-direction: column;
