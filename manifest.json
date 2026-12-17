@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "MISA VNPay Auto - Đối chiếu & Sửa phiếu",
-  "version": "2.2.2",
+  "version": "2.2.3",
   "description": "Tự động đối chiếu tổng tiền VNPay với trạng thái thanh toán trên MISA AMIS và hỗ trợ tự động sửa phiếu (TK công nợ 1388).",
   "update_url": "https://infoluka02.github.io/misa-vnpay-auto/updates.xml",
   "background": {

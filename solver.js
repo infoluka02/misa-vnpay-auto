@@ -458,6 +458,153 @@
       }
     }
 
+    // Phase 3: Heuristic Greedy + 1-opt / 2-opt Local Search when >maxChanges flips are needed
+    // (e.g., high-volume days with 200+ vouchers where 12..50 flips are required to hit target).
+    let usedHeuristic = false;
+    if (!foundExact && bestDiff > tolScaled && n > maxChanges) {
+      const heurStart = nowMs();
+      const heurTimeLimit = 260;
+
+      const evalPick = (pickArr) => {
+        let s = 0;
+        for (let i = 0; i < n; i++) {
+          if (pickArr[i]) s += deltas[i];
+        }
+        return s;
+      };
+
+      const refineLocal = (pickArr) => {
+        let curSum = evalPick(pickArr);
+        let curDiff = Math.abs(needScaled - curSum);
+        let improved = true;
+        let rounds = 0;
+
+        while (improved && curDiff > 0 && rounds < 40 && nowMs() - heurStart < heurTimeLimit) {
+          improved = false;
+          rounds++;
+
+          // 1-opt: add or remove one voucher
+          let bestI = -1;
+          let bestNewDiff = curDiff;
+          for (let i = 0; i < n; i++) {
+            const nextSum = pickArr[i] ? curSum - deltas[i] : curSum + deltas[i];
+            const d = Math.abs(needScaled - nextSum);
+            if (d < bestNewDiff) {
+              bestNewDiff = d;
+              bestI = i;
+            }
+          }
+          if (bestI !== -1) {
+            curSum = pickArr[bestI] ? curSum - deltas[bestI] : curSum + deltas[bestI];
+            pickArr[bestI] = !pickArr[bestI];
+            curDiff = bestNewDiff;
+            improved = true;
+            continue;
+          }
+
+          // 2-opt: swap one picked voucher with one unpicked voucher
+          const pickedIdx = [];
+          const unpickedIdx = [];
+          for (let i = 0; i < n; i++) {
+            if (pickArr[i]) pickedIdx.push(i);
+            else unpickedIdx.push(i);
+          }
+
+          let swapA = -1;
+          let swapB = -1;
+          for (let a = 0; a < pickedIdx.length; a++) {
+            if (nowMs() - heurStart >= heurTimeLimit) break;
+            const ia = pickedIdx[a];
+            const baseSum = curSum - deltas[ia];
+            for (let b = 0; b < unpickedIdx.length; b++) {
+              const ib = unpickedIdx[b];
+              const d = Math.abs(needScaled - (baseSum + deltas[ib]));
+              if (d < bestNewDiff) {
+                bestNewDiff = d;
+                swapA = ia;
+                swapB = ib;
+                if (d === 0) break;
+              }
+            }
+            if (bestNewDiff === 0) break;
+          }
+          if (swapA !== -1) {
+            curSum = curSum - deltas[swapA] + deltas[swapB];
+            pickArr[swapA] = false;
+            pickArr[swapB] = true;
+            curDiff = bestNewDiff;
+            improved = true;
+          }
+        }
+        return { pickArr: pickArr, diff: curDiff };
+      };
+
+      const candidates = [];
+
+      // Strategy A: continue greedily from bestPick found in Phase 1/2
+      if (bestPick) {
+        candidates.push(bestPick.slice());
+      }
+
+      // Strategy B: empty start -> largest-first greedy (deltas is already sorted by |delta| desc)
+      {
+        const p = new Array(n).fill(false);
+        let cur = 0;
+        let curDiff = Math.abs(needScaled);
+        for (let i = 0; i < n; i++) {
+          const next = cur + deltas[i];
+          const d = Math.abs(needScaled - next);
+          if (d < curDiff) {
+            p[i] = true;
+            cur = next;
+            curDiff = d;
+          }
+        }
+        candidates.push(p);
+      }
+
+      // Strategy C: empty start -> best-fit greedy step by step
+      {
+        const p = new Array(n).fill(false);
+        let cur = 0;
+        let curDiff = Math.abs(needScaled);
+        const maxSteps = Math.min(n, 80);
+        for (let step = 0; step < maxSteps && curDiff > 0; step++) {
+          if (nowMs() - heurStart >= heurTimeLimit) break;
+          let bestIdx = -1;
+          let bestD = curDiff;
+          for (let i = 0; i < n; i++) {
+            if (p[i]) continue;
+            const d = Math.abs(needScaled - (cur + deltas[i]));
+            if (d < bestD) {
+              bestD = d;
+              bestIdx = i;
+            }
+          }
+          if (bestIdx === -1) break;
+          p[bestIdx] = true;
+          cur += deltas[bestIdx];
+          curDiff = bestD;
+        }
+        candidates.push(p);
+      }
+
+      for (let c = 0; c < candidates.length; c++) {
+        if (nowMs() - heurStart >= heurTimeLimit) break;
+        const res = refineLocal(candidates[c]);
+        if (res.diff < bestDiff) {
+          bestDiff = res.diff;
+          bestPick = res.pickArr;
+          usedHeuristic = true;
+          if (bestDiff === 0) {
+            foundExact = true;
+            exactPicks.push(bestPick.slice());
+            break;
+          }
+        }
+      }
+    }
+
     const pickSets = foundExact ? exactPicks : [bestPick];
     const solutions = pickSets.map((picks) =>
       buildSolutionObject(mutable, picks, lockedItems, targetScaled, deltaGroups)

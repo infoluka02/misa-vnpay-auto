@@ -224,4 +224,27 @@ assert.equal(solver.classifyPaymentStatus('Thanh toán một phần'), 'partial'
   assert.equal(resOver.withinTolerance, false);
 }
 
+// Test 14: High-volume day (252 vouchers) requiring > maxChanges (18 flips) via Phase 3 heuristic
+{
+  const vouchers = [];
+  let sumAll = 0;
+  let flipSum = 0;
+  for (let i = 0; i < 252; i++) {
+    const amt = 35000 + ((i * 7919) % 450000);
+    sumAll += amt;
+    if (i < 18) flipSum += amt;
+    vouchers.push({
+      invNo: String(6400 + i).padStart(8, '0'),
+      refNo: 'PT' + (9500 + i),
+      amount: amt,
+      statusText: 'Chưa thanh toán'
+    });
+  }
+  const target = sumAll - flipSum;
+  const res = solver.solveReconciliation(vouchers, target, { maxChanges: 10, tolerance: 5000 });
+  assert.equal(res.ok, true);
+  assert.equal(res.withinTolerance, true);
+  assert.ok(Math.abs(res.solutions[0].diff) <= 5000);
+}
+
 console.log('ALL SOLVER TESTS PASSED!');
