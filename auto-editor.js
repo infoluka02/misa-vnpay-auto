@@ -2108,18 +2108,21 @@
 
     // Wait for save completion while auto-confirming MISA's OK/Đồng ý/Có notice dialogs
     let saveDeadline = Date.now() + 20000;
+    let lastSaveClickAt = Date.now();
+    let saveAttempts = 1;
     let saveDialogCount = 0;
     while (Date.now() < saveDeadline) {
       checkAbort();
-      await sleep(200);
+      await sleep(220);
 
       if (findMessageDialog()) {
         saveDialogCount++;
-        if (saveDialogCount > 3) {
+        if (saveDialogCount > 4) {
           throw new Error(`Gặp quá nhiều hộp thoại khi Cất phiếu ${refNo}. Đã dừng để bạn kiểm tra.`);
         }
         await handleKnownConfirmDialog(['save'], `Cất phiếu ${refNo}`, log);
         saveDeadline = Math.max(saveDeadline, Date.now() + 16000);
+        lastSaveClickAt = Date.now();
         continue;
       }
 
@@ -2140,11 +2143,31 @@
         }
         break;
       }
+
+      // If MISA ignored the click (still in Edit mode, no dialog, no loading) -> retry clicking "Cất"
+      if (Date.now() - lastSaveClickAt > 5000 && saveAttempts < 3) {
+        const retrySaveBtn =
+          findButtonByText(detail, ['cất'], false) ||
+          findButtonByText(detail, ['cất và đóng'], false);
+        if (retrySaveBtn && !isDisabled(retrySaveBtn)) {
+          saveAttempts++;
+          log(`Chưa thấy phản hồi sau lần bấm "${saveLabel}" #${saveAttempts - 1} → tự bấm lại lần #${saveAttempts}...`);
+          fireClick(retrySaveBtn);
+          lastSaveClickAt = Date.now();
+          saveDeadline = Math.max(saveDeadline, Date.now() + 14000);
+        }
+      }
     }
 
     await waitNoLoading(12000);
     if (findMessageDialog()) {
       await handleKnownConfirmDialog(['save'], `sau khi Cất phiếu ${refNo}`, log);
+    }
+
+    if (findVoucherDetailContainer() && isEditModeActive(detail)) {
+      throw new Error(
+        `Đã bấm "${saveLabel}" (${saveAttempts} lần) cho ${refNo} nhưng MISA vẫn ở chế độ Sửa (chưa lưu được). Đã dừng để bạn kiểm tra.`
+      );
     }
 
     // 6. Check posting state and re-post ("Ghi sổ" lại) if MISA left it unposted!
@@ -2393,6 +2416,49 @@
     };
   }
 
+  /**
+   * Safely close any open voucher detail popup (e.g. after a day fails mid-edit)
+   * so subsequent days in a batch can still access the SAVoucher list & filter.
+   */
+  async function closeOpenVoucherIfAny(log) {
+    const safeLog = typeof log === 'function' ? log : () => {};
+    try {
+      const dlg = findMessageDialog();
+      if (dlg) {
+        const dismissBtn =
+          findButtonByText(dlg, ['không', 'đóng', 'hủy', 'ok'], false) ||
+          dlg.querySelector('.mi-close, [title*="Đóng"], [aria-label="Close"]');
+        if (dismissBtn && isVisible(dismissBtn)) {
+          fireClick(dismissBtn);
+          await sleep(300);
+        }
+      }
+
+      const detail = findVoucherDetailContainer();
+      if (!detail) return true;
+
+      safeLog('Đang đóng phiếu đang mở để quay về danh sách...');
+      try {
+        await closeVoucherDetail(detail, safeLog);
+      } catch (_) {
+        // Ignore closeVoucherDetail timeout; check if a "save changes?" dialog appeared
+      }
+
+      const afterDlg = findMessageDialog();
+      if (afterDlg) {
+        const noBtn = findButtonByText(afterDlg, ['không', 'hủy', 'đóng'], false);
+        if (noBtn && isVisible(noBtn)) {
+          fireClick(noBtn);
+          await waitFor(() => !findVoucherDetailContainer(), 5000, 150);
+        }
+      }
+
+      return !findVoucherDetailContainer();
+    } catch (_) {
+      return !findVoucherDetailContainer();
+    }
+  }
+
   root.MisaVnpEditor = {
     openVoucherByRefNo: openVoucherByRefNo,
     editSingleVoucher: editSingleVoucher,
@@ -2406,6 +2472,7 @@
     findVoucherDetailContainer: findVoucherDetailContainer,
     findCloseVoucherCandidates: findCloseVoucherCandidates,
     closeVoucherDetail: closeVoucherDetail,
+    closeOpenVoucherIfAny: closeOpenVoucherIfAny,
     isEditModeActive: isEditModeActive,
     captureFormStructure: captureFormStructure
   };

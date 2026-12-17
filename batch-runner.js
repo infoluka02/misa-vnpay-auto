@@ -578,6 +578,10 @@
             });
           }
 
+          if (editor && typeof editor.closeOpenVoucherIfAny === 'function') {
+            await editor.closeOpenVoucherIfAny(log);
+          }
+
           const errSummary = {
             dateKey: item.dateKey,
             target: item.target,
