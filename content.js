@@ -26,7 +26,7 @@
       chrome.runtime &&
       typeof chrome.runtime.getManifest === 'function' &&
       chrome.runtime.getManifest().version) ||
-    '2.2.15';
+    '2.2.16';
 
   const vKey = (v) => (reader && typeof reader.getVoucherKey === 'function' ? reader.getVoucherKey(v) : '');
   const vLabel = (v) =>
@@ -1765,6 +1765,17 @@
         }
       } else if (res.aborted) {
         setStatus('warn', '🛑 Đã dừng khẩn cấp theo yêu cầu của bạn.');
+        if (telemetry && typeof telemetry.reportError === 'function') {
+          telemetry.reportError(
+            'user_aborted',
+            opts.fromResume ? 'resume' : 'edit',
+            'Người dùng bấm Dừng / ESC giữa chừng',
+            {
+              autoSave: Boolean(opts.autoSave),
+              recentLogs: state.logs.slice(-15)
+            }
+          );
+        }
       } else if (res.lockedVoucher && (res.lockedVoucher.key || res.lockedVoucher.invNo || res.lockedVoucher.refNo)) {
         // Automatically exclude locked voucher (keyed by Số hóa đơn!) and find an alternative plan
         updateRunningUi(false);
@@ -3116,6 +3127,19 @@
       // If batch ran to completion cleanly, return to tab "Theo danh sách" so they see the full multi-day summary & export button.
       if (!res.aborted && batchState.mode === 'single') {
         switchPanelTab('batch');
+      }
+
+      if (res.aborted && telemetry && typeof telemetry.reportError === 'function') {
+        telemetry.reportError(
+          'batch_aborted',
+          'run_batch',
+          'Người dùng bấm Dừng lô giữa chừng',
+          {
+            completedDays: res.stats ? res.stats.total : 0,
+            totalSelected: selectedItems.length,
+            recentLogs: state.logs.slice(-15)
+          }
+        );
       }
 
       if (res.summaryRows && res.summaryRows.length > 0) {

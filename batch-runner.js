@@ -516,7 +516,13 @@
       options || {}
     );
 
-    const log = (callbacks && callbacks.onLog) || (() => {});
+    const rawLog = (callbacks && callbacks.onLog) || (() => {});
+    const logBuffer = [];
+    const log = (msg) => {
+      logBuffer.push(String(msg || ''));
+      if (logBuffer.length > 15) logBuffer.shift();
+      rawLog(msg);
+    };
     const onDayUpdate = (callbacks && callbacks.onDayUpdate) || (() => {});
     const onLiveDaySync = (callbacks && callbacks.onLiveDaySync) || null;
 
@@ -574,7 +580,8 @@
             root.MisaVnpTelemetry.reportError('batch_day_error', 'run_day', err, {
               dayIndex: i + 1,
               totalDays: dayItems.length,
-              checkOnly: Boolean(opts.checkOnly)
+              checkOnly: Boolean(opts.checkOnly),
+              recentLogs: logBuffer.slice(-12)
             });
           }
 
