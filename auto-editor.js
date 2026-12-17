@@ -1345,14 +1345,17 @@
       }
     }
 
-    // Wait briefly for footer action buttons to stabilize
-    await waitFor(
+    // Wait for footer action buttons to hydrate (MISA can take 5-15s under load)
+    const readyAction = await waitFor(
       () =>
         isEditModeActive(detail) ||
         findButtonByText(detail, ['bỏ ghi', 'ghi sổ', 'sửa'], false, ['sửa nhanh']),
-      4500,
-      150
+      15000,
+      180
     );
+    if (!readyAction) {
+      throw new Error('MISA tải chi tiết chứng từ quá chậm (>15s), chưa thấy nút Bỏ ghi / Sửa / Cất.');
+    }
 
     if (isEditModeActive(detail)) {
       log('Phiếu đã ở chế độ Sửa.');
@@ -2210,8 +2213,8 @@
         break;
       }
 
-      // If MISA ignored the click (still in Edit mode, no dialog, no loading) -> retry clicking "Cất"
-      if (Date.now() - lastSaveClickAt > 5000 && saveAttempts < 3) {
+      // If MISA ignored the click (still in Edit mode, no dialog, no loading) -> wait 10s before retrying "Cất"
+      if (Date.now() - lastSaveClickAt > 10000 && saveAttempts < 3) {
         const retrySaveBtn =
           findButtonByText(detail, ['cất'], false) ||
           findButtonByText(detail, ['cất và đóng'], false);
