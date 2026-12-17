@@ -1150,33 +1150,58 @@
     if (labels.length === 0) return false;
 
     const lbl = labels[0];
-    const wrap =
-      lbl.closest('.ms-switch, label, .switch-box') ||
-      (lbl.parentElement &&
-        lbl.parentElement.querySelector('input[type="checkbox"], [role="switch"], .ms-switch'))
-        ? lbl.parentElement
-        : (lbl.parentElement && lbl.parentElement.parentElement) || lbl.parentElement;
+    // Walk up up to 3 ancestors to locate the actual <input type="checkbox"> or switch control
+    let wrap = lbl.closest('.ms-switch, label, .switch-box') || lbl.parentElement;
+    let walker = lbl.parentElement;
+    for (let depth = 0; depth < 3 && walker && detail.contains(walker); depth++) {
+      if (walker.querySelector('input[type="checkbox"], [role="switch"], .ms-switch')) {
+        wrap = walker;
+        break;
+      }
+      walker = walker.parentElement;
+    }
     if (!wrap) return false;
 
-    const cb = wrap.querySelector('input[type="checkbox"]');
-    const sw = wrap.querySelector('[role="switch"], .ms-switch, .switch');
-    const swCls = sw ? String(sw.className || '').toLowerCase() : '';
-    const wrapCls = String(wrap.className || '').toLowerCase();
-    const isOn = cb
-      ? Boolean(cb.checked)
-      : sw
-        ? sw.getAttribute('aria-checked') === 'true' ||
-          swCls.includes('active') ||
-          swCls.includes('checked')
-        : wrapCls.includes('active') || wrapCls.includes('checked');
+    const findSwitchParts = () => {
+      const cb = wrap.querySelector('input[type="checkbox"]');
+      const sw = wrap.querySelector('[role="switch"], .ms-switch, .switch, .ms-switch--slider');
+      const swCls = sw ? String(sw.className || '').toLowerCase() : '';
+      const wrapCls = String(wrap.className || '').toLowerCase();
+      const isOn = cb
+        ? Boolean(cb.checked)
+        : sw
+          ? sw.getAttribute('aria-checked') === 'true' ||
+            swCls.includes('active') ||
+            swCls.includes('checked')
+          : wrapCls.includes('active') || wrapCls.includes('checked');
+      return { cb, sw, isOn };
+    };
 
-    if (!isOn) {
-      log('Bật công tắc "Hiển thị tài khoản" để hiện cột TK công nợ...');
-      fireClick(sw || cb || lbl);
-      await sleep(500);
-      return true;
+    const initial = findSwitchParts();
+    if (initial.isOn) return false;
+
+    log('Bật công tắc "Hiển thị tài khoản" để hiện cột TK công nợ...');
+    const clickTargets = [initial.cb, initial.sw, lbl].filter(Boolean);
+    for (const target of clickTargets) {
+      fireClick(target);
+      await sleep(350);
+      const after = findSwitchParts();
+      if (after.isOn) {
+        await sleep(300);
+        return true;
+      }
+      if (target === initial.cb && initial.cb && !initial.cb.checked) {
+        initial.cb.click();
+        initial.cb.dispatchEvent(new Event('change', { bubbles: true }));
+        await sleep(350);
+        if (findSwitchParts().isOn) {
+          await sleep(300);
+          return true;
+        }
+      }
     }
-    return false;
+
+    return true;
   }
 
   async function waitNoLoading(timeoutMs) {
