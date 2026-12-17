@@ -15,3 +15,6 @@ build/
 # Dependencies & logs
 node_modules/
 *.log
+
+# Local AI workspace index
+workspace_index.db*

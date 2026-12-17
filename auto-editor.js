@@ -1345,16 +1345,16 @@
       }
     }
 
-    // Wait for footer action buttons to hydrate (MISA can take 5-15s under load)
+    // Wait for footer action buttons to hydrate (MISA can take 15-25s under heavy load)
     const readyAction = await waitFor(
       () =>
         isEditModeActive(detail) ||
         findButtonByText(detail, ['bỏ ghi', 'ghi sổ', 'sửa'], false, ['sửa nhanh']),
-      15000,
+      30000,
       180
     );
     if (!readyAction) {
-      throw new Error('MISA tải chi tiết chứng từ quá chậm (>15s), chưa thấy nút Bỏ ghi / Sửa / Cất.');
+      throw new Error('MISA tải chi tiết chứng từ quá chậm (>30s), chưa thấy nút Bỏ ghi / Sửa / Cất.');
     }
 
     if (isEditModeActive(detail)) {

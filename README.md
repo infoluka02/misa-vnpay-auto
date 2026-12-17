@@ -1,4 +1,4 @@
-# ⚡ MISA VNPay Auto — Chrome / Edge Extension (`v2.2.15`)
+# ⚡ MISA VNPay Auto — Chrome / Edge Extension (`v2.2.18`)
 
 Tự động đối chiếu tổng tiền VNPay cuối ngày trực tiếp trên **MISA AMIS Kế toán** (`https://actapp.misa.vn/app/SA/SAVoucher`) và hỗ trợ tự động sửa phiếu đúng quy trình:
 
@@ -49,7 +49,7 @@ Tự động đối chiếu tổng tiền VNPay cuối ngày trực tiếp trên
    - Chỉ khi bấm **`🗑 Xóa & Tìm mới`** *(hoặc nhập con số tổng VNPay khác)* thì tool mới tính lại tổ hợp mới từ đầu.
 6. **Tự động sửa phiếu:**
    - **Chế độ An toàn (mặc định — chưa tick `Tự bấm Cất, Ghi sổ & Đóng`):** Bấm **Tự sửa** → bot mở phiếu, `Bỏ ghi`, `Sửa`, điền trạng thái & `TK 1388` rồi **dừng trước nút `Cất`** để bạn kiểm tra mắt thường.
-   - **Chạy tự động hàng loạt:** Tick **`Tự bấm Cất, Ghi sổ & Đóng`** → bấm **`⚡ Tự sửa, Cất & Ghi sổ`**. Bot tự chạy lần lượt từng phiếu, chờ tối đa 15 giây khi MISA tải chậm, tự thử lại an toàn nếu nút `Bỏ ghi`/`Sửa`/`Cất`/`Ghi sổ` chưa ăn, xác nhận hộp thoại MISA, `Cất`, `Ghi sổ` lại và tự bấm **`✕`** đóng phiếu chuyển sang đơn tiếp theo.
+   - **Chạy tự động hàng loạt:** Tick **`Tự bấm Cất, Ghi sổ & Đóng`** → bấm **`⚡ Tự sửa, Cất & Ghi sổ`**. Bot tự chạy lần lượt từng phiếu, chờ tối đa 30 giây khi MISA tải chậm, tự thử lại an toàn nếu nút `Bỏ ghi`/`Sửa`/`Cất`/`Ghi sổ` chưa ăn, xác nhận hộp thoại MISA, `Cất`, `Ghi sổ` lại và tự bấm **`✕`** đóng phiếu chuyển sang đơn tiếp theo.
    - **Dừng khẩn cấp bất kỳ lúc nào:** Bấm phím **`ESC`** trên bàn phím hoặc nút **`🛑 Dừng (ESC)`**.
    - **Nối tiếp bước đang làm tay dở:** Nếu bạn đang tự mở phiếu và bấm tay dở bước (`Bỏ ghi`, `Sửa`, `Cất`...), mở panel và bấm **`▶ Tiếp tục bước dở`** trong khung xanh `📂 Đang mở: HĐ ...` để bot làm nốt phần còn lại.
    - **Phiếu không bỏ ghi được (đã có phát sinh `<Thu tiền>`):** Bot tự bấm `Không`, đóng phiếu, thêm vào **`🔒 Đã loại (không sửa)`** và **tự tìm phương án thay thế** bằng các đơn khác *(hoặc bạn tự bấm nút **`🔒`** ngay trên từng thẻ phiếu)*.
@@ -58,7 +58,7 @@ Tự động đối chiếu tổng tiền VNPay cuối ngày trực tiếp trên
    - **Chọn ngày hàng loạt cực nhanh:** Dùng dropdown **`Tháng...`** (chọn nhanh cả tháng), nhập khoảng **`Từ DD/MM → Đến DD/MM`** rồi bấm **`✓ Chọn`** (có ô tick **`Trừ "ok"`**), hoặc giữ **`Shift + Click`** trên checkbox để chọn liền một đoạn.
    - Cấu hình **ngưỡng lệch chấp nhận** (mặc định `≤ 5.000đ` / `1.000đ`) và chọn chế độ **Tự động sửa & Check lại** *(hoặc **Chỉ đối chiếu không sửa**)* → bấm **`⚡ Chạy tự động & check lại`**.
    - Với mỗi ngày đã chọn, bot tự mở **`Bộ lọc`** MISA (`Trạng thái thanh toán = Tất cả`, `Từ ngày = Đến ngày`), quét toàn bộ hóa đơn, **tự bật công tắc `Hiển thị tài khoản`** khi cần sửa `1388`, **đồng bộ trực tiếp toàn bộ thẻ hóa đơn & tiến độ sang tab `⚡ 1 ngày`** *(có nút bật/tắt `👁 Tự mở tab 1 ngày` và nút `👁` trên từng dòng ngày để bạn vừa xem trực tiếp thao tác, vừa bấm **`🛑 Dừng`** can thiệp thêm/bớt/khóa phiếu ngay trên ngày đó nếu cần)*, tự sửa & ghi sổ, tự bấm **Làm mới (`↻`)** check lại tổng `Chưa TT` thực tế rồi chuyển sang ngày kế tiếp.
-   - **Tự lưu tiến độ & tự bỏ tick ngày đã xong (`v2.2.15`):** Toàn bộ danh sách Excel đã nạp, lựa chọn tick/bỏ tick, trạng thái chạy và báo cáo đều **tự động lưu lại** (F5 web hay Reload extension không bị mất). Những ngày đã chạy **Khớp** *(kể cả làm xong ở tab `⚡ 1 ngày`)* sẽ tự động cập nhật sang và **bỏ tick** để lần sau không chạy lại; chỉ xóa dữ liệu danh sách khi bạn bấm nút **`🗑 Xóa`** (có xác nhận).
+   - **Tự lưu tiến độ & tự bỏ tick ngày đã xong (`v2.2.15`–`v2.2.18`):** Toàn bộ danh sách Excel đã nạp, lựa chọn tick/bỏ tick, trạng thái chạy và báo cáo đều **tự động lưu lại** (F5 web hay Reload extension không bị mất). Những ngày đã chạy **Khớp** *(kể cả làm xong ở tab `⚡ 1 ngày`)* sẽ tự động cập nhật sang và **bỏ tick** để lần sau không chạy lại; chỉ xóa dữ liệu danh sách khi bạn bấm nút **`🗑 Xóa`** (có xác nhận). Các bản `v2.2.17`–`v2.2.18` sửa lỗi `dateKey is not defined` khi lưu/vẽ kết quả, tăng timeout tải chứng từ MISA lên 30s và ẩn ô nhập link tracking khi đã gắn sẵn webhook mặc định.
    - Cuối phiên tự động tải về file **Báo cáo Excel (`.xlsx`)** gồm 2 sheet: `BaoCao_TongHop` *(Ngày, Mục tiêu, Chưa TT trước/sau sửa, Lệch cuối, Kết quả tô màu, Số HĐ & DS Số hóa đơn đã sửa, Ghi chú lỗi)* và `ChiTiet_HoaDon`.
 
 ---

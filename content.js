@@ -174,11 +174,11 @@
             </label>
             <span id="mvnp-tel-machine" style="font-size:10px;color:#64748b;font-family:monospace;"></span>
           </div>
-          <div class="mvnp-row" style="gap:4px;">
+          <div class="mvnp-row" id="mvnp-tel-url-row" style="gap:4px;">
             <input
               id="mvnp-tel-url"
               class="mvnp-input"
-              type="text"
+              type="password"
               placeholder="Dán link Apps Script (/exec)..."
               style="font-size:11px;padding:4px 7px;"
               autocomplete="off"
@@ -533,7 +533,7 @@
     }
   }
 
-  function persistDatePlans() {
+  function persistDatePlans(changedDateKey) {
     // Prune to newest MAX_SAVED_DATES
     const keys = Object.keys(state.datePlans);
     if (keys.length > MAX_SAVED_DATES) {
@@ -557,8 +557,8 @@
         chrome.storage.local.set(obj);
       }
     } catch (_) {}
-    if (typeof syncBatchItemFromDatePlan === 'function') {
-      syncBatchItemFromDatePlan(dateKey, state.datePlans[dateKey]);
+    if (changedDateKey && state.datePlans[changedDateKey] && typeof syncBatchItemFromDatePlan === 'function') {
+      syncBatchItemFromDatePlan(changedDateKey, state.datePlans[changedDateKey]);
     }
     renderHistoryDrawer();
   }
@@ -606,7 +606,7 @@
       lockedRefs: Array.from(state.lockedRefs.values())
     };
 
-    persistDatePlans();
+    persistDatePlans(dateKey);
   }
 
   function renderLockedBar() {
@@ -951,7 +951,7 @@
 
     // Update persisted doneRefs (canonical keys) & fresh refNos in storage
     plan.doneRefs = changes.filter((c) => state.doneStatus.get(vKey(c.voucher)) === 'saved').map((c) => vKey(c.voucher));
-    persistDatePlans();
+    persistDatePlans(plan.dateKey);
     renderResult();
 
     return {
@@ -2369,10 +2369,20 @@
     const item = batchState.items.find((x) => x.dateKey === dateKey);
     if (!item) return false;
     const sol = plan.solutions && plan.solutions[plan.selectedIdx || 0];
-    const diffAbs = sol ? Math.abs(Number(sol.diff) || 0) : Infinity;
+    const changes = Array.isArray(plan.changes)
+      ? plan.changes
+      : sol && Array.isArray(sol.changes)
+        ? sol.changes
+        : [];
+    const rawDiff = sol ? sol.diff : plan.diff;
+    const diffAbs = Number.isFinite(Number(rawDiff)) ? Math.abs(Number(rawDiff)) : Infinity;
     const tol = Math.max(0, Number(elBatchTol.value) || 0);
-    const totalCount = sol && Array.isArray(sol.changes) ? sol.changes.length : 0;
-    const doneKeys = Array.isArray(plan.doneKeys) ? plan.doneKeys : [];
+    const totalCount = changes.length;
+    const doneKeys = Array.isArray(plan.doneRefs)
+      ? plan.doneRefs
+      : Array.isArray(plan.doneKeys)
+        ? plan.doneKeys
+        : [];
     const doneAll = totalCount > 0 && doneKeys.length >= totalCount;
     if (doneAll && diffAbs <= tol) {
       item.status = 'ok_fixed';
@@ -3177,6 +3187,7 @@
   // =========================================================================
   const elTelEnabled = panel.querySelector('#mvnp-tel-enabled');
   const elTelMachine = panel.querySelector('#mvnp-tel-machine');
+  const elTelUrlRow = panel.querySelector('#mvnp-tel-url-row');
   const elTelUrl = panel.querySelector('#mvnp-tel-url');
   const elTelSave = panel.querySelector('#mvnp-tel-save');
   const elTelTest = panel.querySelector('#mvnp-tel-test');
@@ -3190,6 +3201,9 @@
     if (!elTelUrl.matches(':focus')) {
       elTelUrl.value = cfg.customUrl || '';
     }
+    if (elTelUrlRow) {
+      elTelUrlRow.style.display = cfg.builtinConfigured ? 'none' : 'flex';
+    }
     if (cfg.builtinConfigured && !cfg.customUrl) {
       elTelUrl.placeholder = 'Đã gắn sẵn link mặc định (để trống để dùng)';
     }
@@ -3197,8 +3211,8 @@
       elTelMsg.textContent = 'Đang tắt gửi lỗi tự động.';
       elTelMsg.style.color = '#64748b';
     } else if (cfg.ready) {
-      elTelMsg.textContent = cfg.builtinConfigured && !cfg.customUrl
-        ? '✅ Đang bật (dùng link gắn sẵn).'
+      elTelMsg.textContent = cfg.builtinConfigured
+        ? '✅ Đang bật (link ẩn mặc định).'
         : '✅ Đang bật (sẵn sàng gửi lỗi ẩn danh).';
       elTelMsg.style.color = '#15803d';
     } else {
