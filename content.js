@@ -26,7 +26,7 @@
       chrome.runtime &&
       typeof chrome.runtime.getManifest === 'function' &&
       chrome.runtime.getManifest().version) ||
-    '2.2.14';
+    '2.2.15';
 
   const vKey = (v) => (reader && typeof reader.getVoucherKey === 'function' ? reader.getVoucherKey(v) : '');
   const vLabel = (v) =>
@@ -296,6 +296,7 @@
             <button type="button" id="mvnp-batch-sel-pending" class="mvnp-btn mvnp-btn-secondary mvnp-btn-xs">Chưa OK</button>
             <button type="button" id="mvnp-batch-sel-all" class="mvnp-btn mvnp-btn-secondary mvnp-btn-xs">Tất cả</button>
             <button type="button" id="mvnp-batch-sel-none" class="mvnp-btn mvnp-btn-secondary mvnp-btn-xs">Bỏ chọn</button>
+            <button type="button" id="mvnp-batch-clear" class="mvnp-btn mvnp-btn-danger mvnp-btn-xs" title="Xóa toàn bộ dữ liệu danh sách đã lưu">🗑 Xóa</button>
           </div>
         </div>
         <div class="mvnp-batch-range-bar">
@@ -423,6 +424,7 @@
   const elBatchSelPending = panel.querySelector('#mvnp-batch-sel-pending');
   const elBatchSelAll = panel.querySelector('#mvnp-batch-sel-all');
   const elBatchSelNone = panel.querySelector('#mvnp-batch-sel-none');
+  const elBatchClear = panel.querySelector('#mvnp-batch-clear');
   const elBatchMonth = panel.querySelector('#mvnp-batch-month');
   const elBatchFrom = panel.querySelector('#mvnp-batch-from');
   const elBatchTo = panel.querySelector('#mvnp-batch-to');
@@ -555,6 +557,9 @@
         chrome.storage.local.set(obj);
       }
     } catch (_) {}
+    if (typeof syncBatchItemFromDatePlan === 'function') {
+      syncBatchItemFromDatePlan(dateKey, state.datePlans[dateKey]);
+    }
     renderHistoryDrawer();
   }
 
@@ -2318,16 +2323,105 @@
   elTabSingle.addEventListener('click', () => switchPanelTab('single'));
   elTabBatch.addEventListener('click', () => switchPanelTab('batch'));
 
-  // Restore last saved batch report from storage so user can re-export even after F5
+  const BATCH_STATE_KEY = 'misaVnpBatchState_v1';
+
+  function saveBatchQueueState() {
+    try {
+      if (!chrome || !chrome.storage || !chrome.storage.local) return;
+      const cleanItems = (batchState.items || []).map((it) => ({
+        id: it.id,
+        rowNum: it.rowNum,
+        dateKey: it.dateKey,
+        target: it.target,
+        fileNote: it.fileNote || '',
+        markedOk: Boolean(it.markedOk),
+        selected: Boolean(it.selected),
+        status: it.status === 'running' ? 'pending' : it.status || 'pending',
+        progressText: it.status === 'running' ? '' : it.progressText || '',
+        result: it.result || null
+      }));
+      const payload = {
+        items: cleanItems,
+        tol: Math.max(0, Number(elBatchTol.value) || 0),
+        checkOnly: Boolean(elBatchCheckOnly.checked),
+        autoView: elBatchAutoView ? Boolean(elBatchAutoView.checked) : true,
+        savedAt: new Date().toISOString()
+      };
+      const obj = {};
+      obj[BATCH_STATE_KEY] = payload;
+      chrome.storage.local.set(obj);
+    } catch (_) {}
+  }
+
+  function syncBatchItemFromDatePlan(dateKey, plan) {
+    if (!dateKey || !plan || !Array.isArray(batchState.items) || !batchState.items.length) return false;
+    const item = batchState.items.find((x) => x.dateKey === dateKey);
+    if (!item) return false;
+    const sol = plan.solutions && plan.solutions[plan.selectedIdx || 0];
+    const diffAbs = sol ? Math.abs(Number(sol.diff) || 0) : Infinity;
+    const tol = Math.max(0, Number(elBatchTol.value) || 0);
+    const totalCount = sol && Array.isArray(sol.changes) ? sol.changes.length : 0;
+    const doneKeys = Array.isArray(plan.doneKeys) ? plan.doneKeys : [];
+    const doneAll = totalCount > 0 && doneKeys.length >= totalCount;
+    if (doneAll && diffAbs <= tol) {
+      item.status = 'ok_fixed';
+      item.selected = false;
+      item.progressText = `Đã xong (${totalCount}/${totalCount} phiếu)`;
+      renderBatchList();
+      saveBatchQueueState();
+      return true;
+    }
+    return false;
+  }
+
+  // Restore last saved batch queue & report from storage so user keeps progress across F5/Reload
   try {
     if (chrome && chrome.storage && chrome.storage.local) {
-      chrome.storage.local.get([BATCH_REPORT_KEY, 'mvnp_batch_tol'], (data) => {
+      chrome.storage.local.get([BATCH_REPORT_KEY, BATCH_STATE_KEY, 'mvnp_batch_tol'], (data) => {
         if (data && Number.isFinite(Number(data.mvnp_batch_tol))) {
           elBatchTol.value = String(data.mvnp_batch_tol);
         }
         if (data && data[BATCH_REPORT_KEY] && Array.isArray(data[BATCH_REPORT_KEY].summaryRows)) {
           batchState.lastReport = data[BATCH_REPORT_KEY];
           updateBatchExportButton();
+        }
+        const savedBatch = data && data[BATCH_STATE_KEY];
+        if (savedBatch && Array.isArray(savedBatch.items) && savedBatch.items.length > 0 && !batchState.items.length) {
+          if (Number.isFinite(Number(savedBatch.tol))) {
+            elBatchTol.value = String(savedBatch.tol);
+          }
+          if (typeof savedBatch.checkOnly === 'boolean') {
+            elBatchCheckOnly.checked = savedBatch.checkOnly;
+          }
+          if (elBatchAutoView && typeof savedBatch.autoView === 'boolean') {
+            elBatchAutoView.checked = savedBatch.autoView;
+          }
+          batchState.items = savedBatch.items;
+          // Cross-sync with any completed days from tab "1 ngày"
+          if (state.datePlans) {
+            for (const it of batchState.items) {
+              const p = state.datePlans[it.dateKey];
+              if (p) {
+                const sol = p.solutions && p.solutions[p.selectedIdx || 0];
+                const totalC = sol && Array.isArray(sol.changes) ? sol.changes.length : 0;
+                const doneC = Array.isArray(p.doneKeys) ? p.doneKeys.length : 0;
+                const diffAbs = sol ? Math.abs(Number(sol.diff) || 0) : Infinity;
+                const tol = Math.max(0, Number(elBatchTol.value) || 0);
+                if (totalC > 0 && doneC >= totalC && diffAbs <= tol) {
+                  it.status = 'ok_fixed';
+                  it.selected = false;
+                  it.progressText = `Đã xong (${totalC}/${totalC} phiếu)`;
+                }
+              }
+            }
+          }
+          populateBatchMonthOptions();
+          renderBatchList();
+          const selCount = batchState.items.filter((x) => x.selected).length;
+          setBatchStatus(
+            'info',
+            `📌 Đã khôi phục <strong>${batchState.items.length} ngày</strong> đã lưu (đang chọn <strong>${selCount} ngày</strong>). Bấm <strong>🗑 Xóa</strong> nếu muốn xóa danh sách này.`
+          );
         }
       });
     }
@@ -2467,6 +2561,7 @@
         }
         batchState.lastClickedIdx = idx;
         updateBatchRunLabel();
+        saveBatchQueueState();
       });
     });
 
@@ -2519,6 +2614,7 @@
     batchState.lastClickedIdx = -1;
     populateBatchMonthOptions();
     renderBatchList();
+    saveBatchQueueState();
   }
 
   function dateKeyToNum(dateKey) {
@@ -2586,6 +2682,7 @@
       if (shouldSelect) matched += 1;
     });
     renderBatchList();
+    saveBatchQueueState();
     return matched;
   }
 
@@ -2704,6 +2801,7 @@
       it.selected = !it.markedOk && it.status !== 'ok_existing' && it.status !== 'ok_fixed';
     });
     renderBatchList();
+    saveBatchQueueState();
   });
 
   elBatchSelAll.addEventListener('click', () => {
@@ -2711,6 +2809,7 @@
       it.selected = true;
     });
     renderBatchList();
+    saveBatchQueueState();
   });
 
   elBatchSelNone.addEventListener('click', () => {
@@ -2718,7 +2817,35 @@
       it.selected = false;
     });
     renderBatchList();
+    saveBatchQueueState();
   });
+
+  if (elBatchClear) {
+    elBatchClear.addEventListener('click', () => {
+      if (batch && batch.isRunning()) return;
+      if (!window.confirm('Xóa toàn bộ danh sách ngày & báo cáo đang lưu trong tab Theo danh sách?')) {
+        return;
+      }
+      batchState.workbook = null;
+      batchState.activeSheet = '';
+      batchState.rows = [];
+      batchState.analysis = null;
+      batchState.items = [];
+      batchState.lastClickedIdx = -1;
+      batchState.lastReport = null;
+      elBatchCfg.style.display = 'none';
+      elBatchStatus.innerHTML = '';
+      elBatchStatus.className = '';
+      renderBatchList();
+      updateBatchExportButton();
+      try {
+        if (chrome && chrome.storage && chrome.storage.local) {
+          chrome.storage.local.remove([BATCH_STATE_KEY, BATCH_REPORT_KEY]);
+        }
+      } catch (_) {}
+      setBatchStatus('info', '🗑 Đã xóa toàn bộ dữ liệu danh sách đã lưu.');
+    });
+  }
 
   if (elBatchMonth) {
     elBatchMonth.addEventListener('change', () => {
@@ -2970,7 +3097,11 @@
             const target = batchState.items.find((x) => x.id === itemId);
             if (target) {
               Object.assign(target, patch);
+              if (patch.status === 'ok_existing' || patch.status === 'ok_fixed') {
+                target.selected = false;
+              }
               renderBatchList();
+              saveBatchQueueState();
               // Scroll active row into view inside batch list
               const rowEl = elBatchList.querySelector(`[data-batch-id="${CSS.escape(itemId)}"]`);
               if (rowEl && patch.status === 'running') {
