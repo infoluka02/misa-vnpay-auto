@@ -458,6 +458,108 @@
       }
     }
 
+    // Complement (duality) search for needScaled > 0: when a day must end up almost ALL Unpaid,
+    // search for a small subset of kKeep Paid vouchers to KEEP Paid (flipping all other Paid -> Unpaid).
+    if (!foundExact && bestDiff > tolScaled && opts.allowComplement !== false && needScaled > 0) {
+      const paidIndices = [];
+      let totalMutablePaid = 0;
+      let totalMutableAll = 0;
+      for (let i = 0; i < n; i++) {
+        totalMutableAll += mutable[i].scaledAmount;
+        if (!mutable[i].isUnpaid) {
+          paidIndices.push(i);
+          totalMutablePaid += mutable[i].scaledAmount;
+        }
+      }
+
+      let lockedUnpaidScaled = 0;
+      for (let i = 0; i < lockedItems.length; i++) {
+        if (lockedItems[i].isUnpaid) lockedUnpaidScaled += lockedItems[i].scaledAmount;
+      }
+
+      // If all mutable vouchers become Unpaid, total Unpaid = lockedUnpaidScaled + totalMutableAll.
+      // Keeping a subset S of Paid vouchers Paid reduces Unpaid by sum(S).
+      const keepPaidTargetScaled = lockedUnpaidScaled + totalMutableAll - targetScaled;
+      const mp = paidIndices.length;
+
+      if (keepPaidTargetScaled > 0 && keepPaidTargetScaled < totalMutablePaid && mp > maxChanges) {
+        paidIndices.sort((a, b) => mutable[b].scaledAmount - mutable[a].scaledAmount);
+        const pAmts = paidIndices.map((idx) => mutable[idx].scaledAmount);
+        const suffixSum = new Array(mp + 1).fill(0);
+        for (let i = mp - 1; i >= 0; i--) {
+          suffixSum[i] = suffixSum[i + 1] + pAmts[i];
+        }
+
+        const makeFlipFromKeepPaid = (keepArr) => {
+          const picks = new Array(n).fill(false);
+          for (let i = 0; i < mp; i++) {
+            if (!keepArr[i]) picks[paidIndices[i]] = true;
+          }
+          return picks;
+        };
+
+        const pMaxKeep = Math.min(mp - 1, maxChanges);
+        const compStart = nowMs();
+        const compLimit = Math.min(1800, timeLimitMs);
+        let compTimedOut = false;
+        const keepCurr = new Array(mp).fill(false);
+
+        const searchKeepPaid = (idx, curSum, remK) => {
+          if (compTimedOut) return;
+          if (foundExact && exactPicks.length >= maxSolutions) return;
+          if (nowMs() - compStart > compLimit) {
+            compTimedOut = true;
+            return;
+          }
+
+          if (remK === 0) {
+            const diff = Math.abs(keepPaidTargetScaled - curSum);
+            if (diff === 0) {
+              if (!foundExact) {
+                foundExact = true;
+                bestDiff = 0;
+                exactPicks.length = 0;
+              }
+              if (exactPicks.length < maxSolutions) {
+                exactPicks.push(makeFlipFromKeepPaid(keepCurr));
+              }
+              bestPick = exactPicks[0];
+              usedComplement = true;
+            } else if (!foundExact && diff < bestDiff) {
+              bestDiff = diff;
+              bestPick = makeFlipFromKeepPaid(keepCurr);
+              usedComplement = true;
+            }
+            return;
+          }
+
+          if (idx > mp - remK) return;
+          const tol = foundExact ? 0 : bestDiff;
+          if (curSum + suffixSum[idx] < keepPaidTargetScaled - tol) return;
+          if (curSum > keepPaidTargetScaled + tol) return;
+
+          keepCurr[idx] = true;
+          searchKeepPaid(idx + 1, curSum + pAmts[idx], remK - 1);
+          keepCurr[idx] = false;
+
+          if (compTimedOut || (foundExact && exactPicks.length >= maxSolutions)) return;
+
+          let nextIdx = idx + 1;
+          while (nextIdx < mp && pAmts[nextIdx] === pAmts[idx]) {
+            nextIdx++;
+          }
+          searchKeepPaid(nextIdx, curSum, remK);
+        };
+
+        for (let kKeep = 1; kKeep <= pMaxKeep; kKeep++) {
+          searchKeepPaid(0, 0, kKeep);
+          if (foundExact || compTimedOut) break;
+          if (tolScaled > 0 && bestDiff <= tolScaled && nowMs() - compStart > 600) break;
+        }
+        if (compTimedOut && !foundExact) timedOut = true;
+      }
+    }
+
     // Phase 3: Heuristic Greedy + 1-opt / 2-opt Local Search when >maxChanges flips are needed
     // (e.g., high-volume days with 200+ vouchers where 12..50 flips are required to hit target).
     let usedHeuristic = false;
@@ -568,7 +670,7 @@
         const p = new Array(n).fill(false);
         let cur = 0;
         let curDiff = Math.abs(needScaled);
-        const maxSteps = Math.min(n, 80);
+        const maxSteps = n;
         for (let step = 0; step < maxSteps && curDiff > 0; step++) {
           if (nowMs() - heurStart >= heurTimeLimit) break;
           let bestIdx = -1;

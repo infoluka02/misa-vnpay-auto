@@ -247,4 +247,29 @@ assert.equal(solver.classifyPaymentStatus('Thanh toán một phần'), 'partial'
   assert.ok(Math.abs(res.solutions[0].diff) <= 5000);
 }
 
+// Test 15: High-volume day (252 vouchers) requiring >200 Paid -> Unpaid flips (keep 4 Paid) via searchKeepPaid
+{
+  const vouchers = [];
+  let sumAll = 0;
+  for (let i = 0; i < 42; i++) {
+    const amt = 30999 + i * 500;
+    sumAll += amt;
+    vouchers.push({ invNo: String(6160 + i).padStart(8, '0'), refNo: 'PT' + (9300 + i), amount: amt, statusText: 'Chưa thanh toán' });
+  }
+  const keepPaid = [105274, 146000, 110999, 85046]; // sum = 447,319
+  let keepSum = 0;
+  for (let i = 0; i < 210; i++) {
+    const amt = i < 4 ? keepPaid[i] : 27000 + ((i * 3571) % 250000);
+    sumAll += amt;
+    if (i < 4) keepSum += amt;
+    vouchers.push({ invNo: String(6210 + i).padStart(8, '0'), refNo: 'PT' + (6160 + i), amount: amt, statusText: 'Đã thanh toán' });
+  }
+  const target = sumAll - keepSum;
+  const res = solver.solveReconciliation(vouchers, target, { maxChanges: 10, tolerance: 5000 });
+  assert.equal(res.ok, true);
+  assert.equal(res.foundExact, true);
+  assert.equal(res.usedComplement, true);
+  assert.equal(res.solutions[0].diff, 0);
+}
+
 console.log('ALL SOLVER TESTS PASSED!');
