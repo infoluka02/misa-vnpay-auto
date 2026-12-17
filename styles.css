@@ -98,7 +98,7 @@
 
 #misa-vnp-panel.mvnp-wide.mvnp-mode-batch #mvnp-batch-view {
   grid-column: 1 / -1;
-  grid-row: 1 / span 2;
+  grid-row: 1;
   display: grid !important;
   grid-template-columns: 350px minmax(0, 1fr);
   gap: 7px 12px;
@@ -118,10 +118,13 @@
 }
 
 #misa-vnp-panel.mvnp-wide.mvnp-mode-batch #mvnp-dock-section {
-  grid-column: 1;
+  grid-column: 1 / -1;
   grid-row: 2;
-  margin-top: 4px;
-  z-index: 2;
+  margin-top: 0;
+}
+
+#misa-vnp-panel.mvnp-wide.mvnp-mode-batch .mvnp-log-box {
+  max-height: 110px;
 }
 
 #misa-vnp-panel.mvnp-wide .mvnp-batch-list {
