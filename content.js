@@ -26,7 +26,7 @@
       chrome.runtime &&
       typeof chrome.runtime.getManifest === 'function' &&
       chrome.runtime.getManifest().version) ||
-    '2.2.4';
+    '2.2.5';
 
   const vKey = (v) => (reader && typeof reader.getVoucherKey === 'function' ? reader.getVoucherKey(v) : '');
   const vLabel = (v) =>
@@ -1816,14 +1816,23 @@
       state.lastAutoPeekDate = dateKey;
       const existingPlan = state.datePlans[dateKey];
 
-      // Reuse saved plan for this date when target matches and user did NOT request fresh search
-      if (!isForce && existingPlan && existingPlan.target === target) {
+      // Reuse saved plan for this date only when target matches, user didn't force fresh search,
+      // and either the saved plan is already close (|diff| <= 5000) or already has completed edits.
+      const savedSol = existingPlan && existingPlan.solutions && existingPlan.solutions[existingPlan.selectedIdx || 0];
+      const savedDiffAbs = savedSol ? Math.abs(Number(savedSol.diff) || 0) : Infinity;
+      const canReuseSavedPlan = Boolean(existingPlan && existingPlan.target === target);
+      if (!isForce && canReuseSavedPlan) {
         const stats = applySavedPlan(existingPlan, readRes.vouchers, true, readRes);
-        const pagesNote = readRes.pagesScanned > 1 ? `, ${readRes.pagesScanned} trang` : '';
+        if (stats.doneCount > 0 || savedDiffAbs <= 5000) {
+          const pagesNote = readRes.pagesScanned > 1 ? `, ${readRes.pagesScanned} trang` : '';
+          addLog(
+            `Áp dụng lại phương án lưu ngày ${dateKey} (${readRes.vouchers.length} phiếu${pagesNote}): đã xong ${stats.doneCount}/${stats.totalCount}, còn ${stats.pendingCount} phiếu.`
+          );
+          return;
+        }
         addLog(
-          `Áp dụng lại phương án lưu ngày ${dateKey} (${readRes.vouchers.length} phiếu${pagesNote}): đã xong ${stats.doneCount}/${stats.totalCount}, còn ${stats.pendingCount} phiếu.`
+          `🔄 Phương án lưu cũ ngày ${dateKey} chưa sửa phiếu nào (0/${stats.totalCount}) và còn lệch ${solver.formatMoneyVND(savedDiffAbs)}đ → tự tính lại phương án mới...`
         );
-        return;
       }
 
       // If switched to a completely different date without a saved plan, reset lockedRefs for the new date
