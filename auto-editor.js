@@ -1551,11 +1551,24 @@
     let grid = await waitFor(() => scanTables(), 2500, 150);
     if (grid) return grid;
 
-    // If debt account column is still hidden, try turning on "Hiển thị tài khoản" switch at bottom-left
-    const toggled = await ensureShowAccountToggleOn(detail, log);
-    if (toggled) {
-      grid = await waitFor(() => scanTables(), 3500, 150);
-      if (grid) return grid;
+    // Retry cycle (up to 2 attempts): turn on "Hiển thị tài khoản" & verify "Chưa thu tiền" radio
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      const toggled = await ensureShowAccountToggleOn(detail, log);
+      if (toggled) {
+        grid = await waitFor(() => scanTables(), 3500, 150);
+        if (grid) return grid;
+      }
+
+      if (attempt < 2) {
+        const unpaidRadio = findRadioOption(detail, 'Chưa thu tiền');
+        if (unpaidRadio && !unpaidRadio.checked) {
+          log(`Thử chọn lại "Chưa thu tiền" (lần #${attempt + 1}) để hiện cột TK công nợ...`);
+          fireClick(unpaidRadio.clickTarget || unpaidRadio.input);
+          await sleep(600);
+        }
+        grid = await waitFor(() => scanTables(), 2000, 150);
+        if (grid) return grid;
+      }
     }
 
     log('Không tìm thấy cột "TK công nợ" / "TK Nợ" trong bảng Hàng tiền.');
@@ -1915,7 +1928,9 @@
       log(`Phiếu ${refNo} đang Chưa ghi sổ → bấm "Ghi sổ" để ghi lại...`);
       fireClick(postBtn);
 
-      const postDeadline = Date.now() + 9000;
+      let postDeadline = Date.now() + 10000;
+      let lastPostClickAt = Date.now();
+      let postAttempts = 1;
       let postedOk = false;
       let postDialogCount = 0;
       while (Date.now() < postDeadline) {
@@ -1928,12 +1943,30 @@
             throw new Error(`Gặp quá nhiều hộp thoại khi Ghi sổ phiếu ${refNo}. Đã dừng để kiểm tra.`);
           }
           await handleKnownConfirmDialog(['post'], `Ghi sổ phiếu ${refNo}`, log);
+          postDeadline = Math.max(postDeadline, Date.now() + 8000);
+          lastPostClickAt = Date.now();
+          continue;
+        }
+
+        if (isLoadingOverlayVisible()) {
+          postDeadline = Math.max(postDeadline, Date.now() + 6000);
           continue;
         }
 
         if (findButtonByText(detail, ['bỏ ghi'], false)) {
           postedOk = true;
           break;
+        }
+
+        if (Date.now() - lastPostClickAt > 4000 && postAttempts < 2) {
+          const retryPostBtn = findButtonByText(detail, ['ghi sổ'], false);
+          if (retryPostBtn && !isDisabled(retryPostBtn)) {
+            postAttempts++;
+            log(`Chưa thấy phản hồi sau lần bấm "Ghi sổ" #1 → tự bấm lại lần #${postAttempts}...`);
+            fireClick(retryPostBtn);
+            lastPostClickAt = Date.now();
+            postDeadline = Math.max(postDeadline, Date.now() + 8000);
+          }
         }
       }
 
