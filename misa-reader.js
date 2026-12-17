@@ -311,7 +311,17 @@
       }
     }
 
-    // 3. Collect clickable navigation controls inside bar (excluding the page-size combobox itself)
+    // 3. Collect clickable navigation controls inside bar (excluding the page-size combobox and total-count box)
+    const knownTotalPages =
+      expectedTotal !== null && pageSize && pageSize > 0
+        ? Math.max(1, Math.ceil(expectedTotal / pageSize))
+        : null;
+    const isInsideTotalBox = (el) => {
+      if (!el) return false;
+      if (el.closest('.ms-paging__left, [class*="paging__left"], [class*="total"]')) return true;
+      const t = normText(el.innerText || el.textContent);
+      return t.includes('tổng số');
+    };
     const sizeBox =
       (sizeInputs[0] &&
         sizeInputs[0].closest('.ms-combobox, .combo-box, .ms-dropdown, .select-box, .page-size')) ||
@@ -325,6 +335,7 @@
     ).filter((el) => {
       if (!isVisible(el)) return false;
       if (sizeBox && sizeBox.contains(el)) return false;
+      if (isInsideTotalBox(el)) return false;
       const r = el.getBoundingClientRect();
       if (sizeBoxRight > 0 && r.left < sizeBoxRight - 2) return false;
       if (r.width > 90 || r.height > 60 || r.width < 6 || r.height < 6) return false;
@@ -379,7 +390,8 @@
 
       if (/^\d+$/.test(txt)) {
         const pNum = Number(txt);
-        if (pNum >= 1 && pNum <= 10000) {
+        const maxAllowedPage = knownTotalPages || 10000;
+        if (pNum >= 1 && pNum <= maxAllowedPage) {
           pageButtons.set(pNum, el);
           pageNumberEls.push({ num: pNum, el: el, rect: el.getBoundingClientRect() });
           if (
@@ -416,14 +428,16 @@
       const numNodes = Array.from(bar.querySelectorAll('span, div, input, b, strong')).filter((el) => {
         if (!isVisible(el) || el.children.length > 0) return false;
         if (sizeBox && sizeBox.contains(el)) return false;
+        if (isInsideTotalBox(el)) return false;
         const r = el.getBoundingClientRect();
         if (sizeBoxRight > 0 && r.left < sizeBoxRight - 2) return false;
         const val = el.tagName === 'INPUT' ? String(el.value || '').trim() : normText(el.innerText || el.textContent);
         return /^\d+$/.test(val);
       });
+      const maxAllowedPage = knownTotalPages || 10000;
       for (const el of numNodes) {
         const val = Number(el.tagName === 'INPUT' ? el.value : normText(el.innerText || el.textContent));
-        if (val >= 1 && val <= 10000) {
+        if (val >= 1 && val <= maxAllowedPage) {
           pageNumberEls.push({ num: val, el: el, rect: el.getBoundingClientRect() });
           pageButtons.set(val, el);
         }
@@ -477,9 +491,12 @@
     }
 
     const totalPages =
-      expectedTotal !== null && pageSize && pageSize > 0
-        ? Math.max(1, Math.ceil(expectedTotal / pageSize))
+      knownTotalPages !== null
+        ? knownTotalPages
         : Math.max(1, currentPage || 1, ...Array.from(pageButtons.keys()));
+    if (currentPage !== null && currentPage > totalPages) {
+      currentPage = 1;
+    }
 
     return {
       found: true,
