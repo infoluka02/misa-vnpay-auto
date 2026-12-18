@@ -39,6 +39,8 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
           ok: false,
           error: (parsed && parsed.error) || `HTTP ${resp.status}: ${text.slice(0, 120)}`
         };
+      } catch (err) {
+        return { ok: false, error: (err && err.message) || String(err) };
       } finally {
         clearTimeout(timer);
       }

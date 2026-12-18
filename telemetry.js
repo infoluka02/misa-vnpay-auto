@@ -128,16 +128,18 @@
     let s = String(raw == null ? '' : raw);
     // Strip UUIDs
     s = s.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, '<uuid>');
-    // Strip Vietnamese voucher refs & invoice numbers (HĐ 1234, PT08167, BH12345...)
-    s = s.replace(/\b(?:HĐ|HD)\s*\d{1,12}\b/gi, 'HĐ <num>');
-    s = s.replace(/\b(?:PT|BH|XK|NK|PC|HD|HĐ)[A-Z0-9/_-]{3,16}\b/gi, '<ref>');
-    // Strip standalone invoice numbers (5..12 digits)
+    // Strip Vietnamese voucher refs & invoice numbers (HĐ 1234, Số hóa đơn 1234, PT08167, NVK00012...)
+    s = s.replace(/\b(?:HĐ|HD|Số\s+hóa\s+đơn|So\s+hoa\s+don)\s*\d{1,12}\b/gi, 'HĐ <num>');
+    s = s.replace(/\b(?:PT|BH|XK|NK|PC|NVK|HD|HĐ)[A-Z0-9/_-]{3,16}\b/gi, '<ref>');
+    // Strip standalone invoice numbers (5..12 digits) & Vietnamese phone numbers
+    s = s.replace(/\b0\d{2,3}[\s.-]?\d{3}[\s.-]?\d{3,4}\b/g, '<phone>');
     s = s.replace(/\b\d{5,12}\b/g, '<num>');
     // Strip company names (CÔNG TY / CONG TY ...)
     s = s.replace(/\b(?:CÔNG\s+TY|CONG\s+TY)\b[^|;\n"']{2,60}/gi, '<company>');
     // Strip customer names with or without colon
     s = s.replace(/((?:khách hàng|kh|người mua|đơn vị)\s*(?:[:=]\s*|\s+))[^|;\n"']{2,60}/gi, '$1<customer>');
-    // Strip formatted VND money amounts (1.922.000, 48.182.749, 38.281,50)
+    // Strip formatted VND money amounts (1.922.000, 48.182.749, 38.281,50, 5000đ)
+    s = s.replace(/\b\d+(?:[.,]\d{3})*(?:[.,]\d{1,2})?\s*(?:đ|₫|vnd)\b/gi, '<amt>đ');
     s = s.replace(/\b\d{1,3}(?:[.,]\d{3})+(?:[.,]\d{1,2})?\b/g, '<amt>');
     // Strip dates (DD/MM/YYYY, YYYY-MM-DD)
     s = s.replace(/\b\d{1,2}\/\d{1,2}\/\d{2,4}\b/g, '<date>');

@@ -27,3 +27,6 @@
   - `content.js` & `styles.css`: Ẩn hoàn toàn `mvnp-tel-box` khỏi `⚙ TK 1388`; tự động gửi `reportRun` (`single_done`, `batch_done`) sau mỗi lần chạy xong/dừng/khớp sẵn, và `reportError` khi đọc bảng hoặc giải thất bại.
   - `telemetry.js`: Luôn bật telemetry (bỏ `enabled`), ưu tiên `getBuiltinUrl() || customUrl`; lọc thêm `HĐ <số>`, `CÔNG TY...`, `Khách hàng...`; xếp `recentLogs` trước DOM và tự cắt `< 3500` ký tự; thêm `reportRun()` (60/giờ, không dedup 60s).
   - `background.js` & `scripts/error-tracker.gs`: Thêm timeout 15s + retry 1 lần, kiểm tra `parsed.ok === true`; `doPost` nhận trạng thái `OK` / `WARN` / `ABORTED` / `NEW` / `TEST_OK`.
+- **v2.2.24 (2026-12-18):** Vá 2 điểm từ re-check của Claude:
+  - `telemetry.js`: `sanitizeText` lọc thêm `Số hóa đơn <num>`, `NVK...`, số điện thoại VN (`<phone>`), số tiền có hậu tố `đ`/`₫`/`VND` dưới 5 chữ số (`5000đ` → `<amt>đ`).
+  - `background.js`: Bọc `try/catch` trong `postOnce()` để retry thực sự hoạt động cả khi `fetch` timeout hoặc mất mạng.
