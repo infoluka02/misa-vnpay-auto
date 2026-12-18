@@ -82,6 +82,25 @@
     const lockedNotes = [];
     const lockedEntries = [];
     const excludedKeys = [];
+    const preLocked =
+      opts && typeof opts.getLockedEntriesForDate === 'function' ? opts.getLockedEntriesForDate(dateKey) : [];
+    if (Array.isArray(preLocked)) {
+      for (const lk of preLocked) {
+        const k = lk && (lk.key || reader.getVoucherKey(lk));
+        if (k && !excludedKeys.includes(k)) {
+          excludedKeys.push(k);
+          const lbl = (lk && (lk.label || lk.displayLabel)) || k;
+          lockedNotes.push(`${lbl} (${(lk && lk.reason) || 'Đã khóa'})`);
+          lockedEntries.push({
+            key: k,
+            invNo: (lk && lk.invNo) || '',
+            refNo: (lk && lk.refNo) || '',
+            label: lbl,
+            reason: (lk && lk.reason) || 'Đã khóa'
+          });
+        }
+      }
+    }
     const editedSummaryParts = [];
     const doneKeysSet = new Set();
     let editedCount = 0;
@@ -145,6 +164,14 @@
     }
 
     const vouchers = readRes.vouchers || [];
+    if (readRes.warning && !checkOnly) {
+      throw new Error(`Dừng sửa ngày ${dateKey} vì đọc bảng MISA chưa đủ dữ liệu: ${readRes.warning}`);
+    }
+    const detectedDate = reader.deriveDateKey ? reader.deriveDateKey(vouchers) : null;
+    if (vouchers.length > 0 && detectedDate && detectedDate !== dateKey) {
+      throw new Error(`Dữ liệu bảng MISA đang hiển thị ngày ${detectedDate}, không khớp ngày cần chạy ${dateKey}.`);
+    }
+
     const { total: beforeUnpaid, validCount } = sumUnpaidFromVouchers(vouchers);
     const initialDiff = target - beforeUnpaid;
 
@@ -228,24 +255,27 @@
       attempt++;
 
       if (onProgressDetail) onProgressDetail(`Tính tổ hợp ${dateKey}...`);
+      const combinedExcluded = Array.from(new Set([...excludedKeys, ...Array.from(doneKeysSet)]));
       const solveRes = solver.solveReconciliation(currentVouchers, target, {
         maxChanges: maxChanges,
         timeLimitMs: 4500,
         maxSolutions: 3,
-        excludedRefs: excludedKeys,
+        excludedRefs: combinedExcluded,
         tolerance: tolerance,
         allowComplement: true
       });
       lastSolve = solveRes;
 
       if (!solveRes.ok || !solveRes.solutions || solveRes.solutions.length === 0) {
+        const curUnpaid = editedCount > 0 ? sumUnpaidFromVouchers(currentVouchers).total : beforeUnpaid;
+        const curDiff = editedCount > 0 ? target - curUnpaid : initialDiff;
         return {
           summary: {
             dateKey,
             target,
             beforeUnpaid,
-            afterUnpaid: beforeUnpaid,
-            finalDiff: initialDiff,
+            afterUnpaid: curUnpaid,
+            finalDiff: curDiff,
             status: 'skipped_tolerance',
             statusLabel: 'Bỏ qua - Không giải được',
             editedCount,
@@ -339,56 +369,75 @@
         changeByKey.set(reader.getVoucherKey(ch.voucher), ch);
       }
 
-      const batchRes = await editor.runBatch(
-        sol.changes,
-        {
-          autoSave: true,
-          closeAfterSave: true,
-          debtAccount: debtAccount,
-          fromResume: false
-        },
-        {
-          onLog: log,
-          onItemStart: (key, idxNum, totalNum, chItem) => {
-            const lbl = reader.getVoucherDisplayLabel(chItem && chItem.voucher);
-            const stepMsg = `Đang sửa ${lbl} (${idxNum}/${totalNum})`;
-            if (onProgressDetail) onProgressDetail(`${stepMsg} — ${dateKey}`);
-            emitLive({
-              phase: 'editing',
-              stepLabel: stepMsg,
-              activeInvoiceKey: key
-            });
+      const attachPartial = (errObj) => {
+        if (!errObj) return errObj;
+        errObj._partialReport = {
+          beforeUnpaid,
+          editedCount,
+          editedInvoices: editedSummaryParts.join('; '),
+          details: dayDetailRows.slice()
+        };
+        return errObj;
+      };
+
+      let batchRes;
+      try {
+        batchRes = await editor.runBatch(
+          sol.changes,
+          {
+            autoSave: true,
+            closeAfterSave: true,
+            debtAccount: debtAccount,
+            fromResume: false
           },
-          onItemDone: (key, status) => {
-            if (status === 'saved') {
-              doneKeysSet.add(key);
-              const ch = changeByKey.get(key);
-              if (ch) {
-                editedCount++;
-                const lbl = reader.getVoucherDisplayLabel(ch.voucher);
-                const dirShort = ch.direction === 'UNPAID_TO_PAID' ? 'Chưa→Đã (TM)' : `Đã→Chưa (TK ${debtAccount})`;
-                editedSummaryParts.push(`${lbl} (${dirShort})`);
-                dayDetailRows.push({
-                  dateKey,
-                  invNo: ch.voucher.invNo || '',
-                  refNo: ch.voucher.refNo || '',
-                  amount: ch.amount,
-                  action: dirShort,
-                  result: 'Đã sửa & Ghi sổ'
-                });
-              }
+          {
+            onLog: log,
+            onItemStart: (key, idxNum, totalNum, chItem) => {
+              const lbl = reader.getVoucherDisplayLabel(chItem && chItem.voucher);
+              const stepMsg = `Đang sửa ${lbl} (${idxNum}/${totalNum})`;
+              if (onProgressDetail) onProgressDetail(`${stepMsg} — ${dateKey}`);
               emitLive({
                 phase: 'editing',
-                stepLabel: `Đã xong ${doneKeysSet.size}/${sol.changes.length} HĐ`,
-                activeInvoiceKey: ''
+                stepLabel: stepMsg,
+                activeInvoiceKey: key
               });
+            },
+            onItemDone: (key, status) => {
+              if (status === 'saved') {
+                doneKeysSet.add(key);
+                const ch = changeByKey.get(key);
+                if (ch) {
+                  editedCount++;
+                  const lbl = reader.getVoucherDisplayLabel(ch.voucher);
+                  const dirShort = ch.direction === 'UNPAID_TO_PAID' ? 'Chưa→Đã (TM)' : `Đã→Chưa (TK ${debtAccount})`;
+                  editedSummaryParts.push(`${lbl} (${dirShort})`);
+                  dayDetailRows.push({
+                    dateKey,
+                    invNo: ch.voucher.invNo || '',
+                    refNo: ch.voucher.refNo || '',
+                    amount: ch.amount,
+                    action: dirShort,
+                    result: 'Đã sửa & Ghi sổ'
+                  });
+                }
+                emitLive({
+                  phase: 'editing',
+                  stepLabel: `Đã xong ${doneKeysSet.size}/${sol.changes.length} HĐ`,
+                  activeInvoiceKey: ''
+                });
+              }
             }
           }
-        }
-      );
+        );
+      } catch (e) {
+        throw attachPartial(e);
+      }
 
       if (batchRes.aborted) {
-        throw new Error('BATCH_ABORTED');
+        const abortErr = attachPartial(new Error('BATCH_ABORTED'));
+        abortErr.leftUnposted = Boolean(batchRes.leftUnposted);
+        abortErr.leftUnpostedLabel = batchRes.leftUnpostedLabel || '';
+        throw abortErr;
       }
 
       // Handle locked voucher (<Thu tiền>) dynamically: exclude & re-scan & re-solve!
@@ -416,13 +465,16 @@
         await ensureOnListViewSafe(log);
         await reader.refreshVoucherList(log);
         const reRead = await reader.readAllVouchers();
-        if (!reRead.ok) throw new Error(reRead.error || 'Không đọc lại được bảng sau khi loại phiếu khóa.');
+        if (!reRead.ok) throw attachPartial(new Error(reRead.error || 'Không đọc lại được bảng sau khi loại phiếu khóa.'));
         currentVouchers = reRead.vouchers || [];
         continue;
       }
 
       if (!batchRes.ok) {
-        throw new Error(batchRes.error || 'Lỗi không xác định khi sửa phiếu.');
+        const editErr = attachPartial(new Error(batchRes.error || 'Lỗi không xác định khi sửa phiếu.'));
+        editErr.leftUnposted = Boolean(batchRes.leftUnposted);
+        editErr.leftUnpostedLabel = batchRes.leftUnpostedLabel || '';
+        throw editErr;
       }
 
       // All changes in this attempt completed cleanly!
@@ -525,6 +577,7 @@
     };
     const onDayUpdate = (callbacks && callbacks.onDayUpdate) || (() => {});
     const onLiveDaySync = (callbacks && callbacks.onLiveDaySync) || null;
+    const onProgressReport = (callbacks && callbacks.onProgressReport) || null;
 
     const summaryRows = [];
     const detailRows = [];
@@ -559,6 +612,7 @@
 
           summaryRows.push(res.summary);
           for (const d of res.details || []) detailRows.push(d);
+          if (onProgressReport) onProgressReport(summaryRows.slice(), detailRows.slice());
 
           onDayUpdate(item.id, {
             status: res.summary.status,
@@ -566,10 +620,31 @@
             result: res.summary
           });
         } catch (err) {
+          const partial = (err && err._partialReport) || null;
+          const partialDetails = partial && Array.isArray(partial.details) ? partial.details : [];
+          for (const d of partialDetails) detailRows.push(d);
+          const unpostedNote =
+            err && err.leftUnposted
+              ? `⚠️ Phiếu ${err.leftUnpostedLabel || ''} đang ở trạng thái Chưa ghi sổ/dở dang. `
+              : '';
+
           if (err && (err.message === 'BATCH_ABORTED' || err.message === 'USER_ABORTED')) {
             aborted = true;
-            onDayUpdate(item.id, { status: 'pending', progressText: 'Đã dừng' });
-            log(`🛑 Đã dừng khẩn cấp ở ngày ${item.dateKey}.`);
+            const abortSummary = {
+              dateKey: item.dateKey,
+              target: item.target,
+              beforeUnpaid: partial ? partial.beforeUnpaid : null,
+              afterUnpaid: null,
+              finalDiff: null,
+              status: 'warn_after',
+              statusLabel: 'Đã dừng giữa chừng',
+              editedCount: partial ? partial.editedCount : 0,
+              editedInvoices: partial ? partial.editedInvoices : '',
+              note: `${unpostedNote}Người dùng bấm Dừng giữa chừng.`.trim()
+            };
+            summaryRows.push(abortSummary);
+            onDayUpdate(item.id, { status: 'pending', progressText: 'Đã dừng', result: abortSummary });
+            log(`🛑 Đã dừng khẩn cấp ở ngày ${item.dateKey}.${unpostedNote ? ' ' + unpostedNote : ''}`);
             break;
           }
 
@@ -592,16 +667,17 @@
           const errSummary = {
             dateKey: item.dateKey,
             target: item.target,
-            beforeUnpaid: null,
+            beforeUnpaid: partial ? partial.beforeUnpaid : null,
             afterUnpaid: null,
             finalDiff: null,
             status: 'error',
             statusLabel: 'Lỗi kỹ thuật',
-            editedCount: 0,
-            editedInvoices: '',
-            note: errMsg.slice(0, 260)
+            editedCount: partial ? partial.editedCount : 0,
+            editedInvoices: partial ? partial.editedInvoices : '',
+            note: `${unpostedNote}${errMsg}`.slice(0, 260)
           };
           summaryRows.push(errSummary);
+          if (onProgressReport) onProgressReport(summaryRows.slice(), detailRows.slice());
           onDayUpdate(item.id, {
             status: 'error',
             progressText: 'Lỗi kỹ thuật',

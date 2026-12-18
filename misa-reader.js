@@ -691,7 +691,13 @@
           : '';
 
       const cleanInv = cleanInvNo(invNo);
-      const key = getVoucherKey({ invNo: cleanInv, refNo: refText });
+      let key = getVoucherKey({ invNo: cleanInv, refNo: refText });
+      if (key && rowMap.has(key)) {
+        const prev = rowMap.get(key);
+        if (prev && refText && prev.refNo && prev.refNo !== refText) {
+          key = `${key}#${refText.toUpperCase()}`;
+        }
+      }
       if (key && !rowMap.has(key)) {
         rowMap.set(key, {
           key: key,
@@ -952,7 +958,14 @@
 
       let newlyAddedOnPage = 0;
       for (const v of pageVouchers) {
-        const k = getVoucherKey(v);
+        let k = getVoucherKey(v);
+        if (k && allRowMap.has(k)) {
+          const prev = allRowMap.get(k);
+          if (prev && v.refNo && prev.refNo && prev.refNo !== v.refNo) {
+            k = `${k}#${String(v.refNo).trim().toUpperCase()}`;
+            v.key = k;
+          }
+        }
         if (k && !allRowMap.has(k)) {
           allRowMap.set(k, v);
           newlyAddedOnPage++;
@@ -1767,7 +1780,8 @@
       const newSig = getTableFirstRowSignature(findVoucherTable());
       const apiFresh = lastApiCapture && lastApiCapture.timestamp > prevApiTs;
       const barTxt = getActiveFilterBarText();
-      if (drawerClosed && (barTxt.includes(cleanDate) || newSig !== prevSig || apiFresh)) {
+      const hasDateChip = /\d{2}\/\d{2}\/\d{4}/.test(barTxt);
+      if (drawerClosed && (barTxt.includes(cleanDate) || (!hasDateChip && (newSig !== prevSig || apiFresh)))) {
         break;
       }
     }
@@ -1775,11 +1789,18 @@
     await waitNoTableLoading(6000);
     await sleep(450);
 
+    if (findFilterDrawer()) {
+      throw new Error(`Bảng Bộ lọc MISA vẫn chưa đóng sau khi bấm Lọc ngày ${cleanDate}.`);
+    }
+
     // Verify filter chip reflects target date (if chip bar is visible)
-    const barAfter = getActiveFilterBarText();
-    if (barAfter && !barAfter.includes(cleanDate)) {
-      // Wait a tiny bit longer in case MISA chip updates asynchronously
+    let barAfter = getActiveFilterBarText();
+    if (barAfter && /\d{2}\/\d{2}\/\d{4}/.test(barAfter) && !barAfter.includes(cleanDate)) {
       await sleep(500);
+      barAfter = getActiveFilterBarText();
+      if (barAfter && /\d{2}\/\d{2}\/\d{4}/.test(barAfter) && !barAfter.includes(cleanDate)) {
+        throw new Error(`Bộ lọc MISA chưa chuyển sang ngày ${cleanDate} (đang hiển thị: "${barAfter.slice(0, 120)}").`);
+      }
     }
     return true;
   }

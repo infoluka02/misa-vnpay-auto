@@ -655,7 +655,7 @@
     if (v === null || v === undefined || v === '') return NaN;
     if (typeof v === 'number') return Number.isFinite(v) ? v : NaN;
     const s = String(v).trim();
-    if (!s || s === '-' || s === '—') return 0;
+    if (!s || s === '-' || s === '—') return NaN;
     if (root.MisaVnpSolver && typeof root.MisaVnpSolver.parseMoneyVND === 'function') {
       return root.MisaVnpSolver.parseMoneyVND(s);
     }
@@ -838,8 +838,7 @@
     const statusCol = config.statusCol !== undefined && config.statusCol !== null ? Number(config.statusCol) : -1;
     const dateOrder = config.dateOrder || 'DMY';
 
-    const items = [];
-    const seenDates = new Set();
+    const itemsByDate = new Map();
 
     for (let r = dataStartRow; r < rows.length; r++) {
       const row = rows[r];
@@ -855,10 +854,7 @@
       const markedOk = isStatusAlreadyOk(statusText);
 
       // Deduplicate same date (keep latest row if repeated)
-      if (seenDates.has(dateStr)) continue;
-      seenDates.add(dateStr);
-
-      items.push({
+      itemsByDate.set(dateStr, {
         id: `${dateStr}#${r}`,
         rowNum: r + 1,
         dateKey: dateStr,
@@ -871,7 +867,7 @@
       });
     }
 
-    return items;
+    return Array.from(itemsByDate.values());
   }
 
   // ---------- Styled Multi-Sheet XLSX Report Writer ----------

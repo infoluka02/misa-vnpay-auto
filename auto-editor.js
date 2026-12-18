@@ -209,12 +209,15 @@
     let paidEl = null;
 
     for (const el of allElements) {
-      if (!isVisible(el)) continue;
       if (el.children.length > 3) continue;
-      const t = norm(el.innerText || el.textContent);
+      const t = norm(el.textContent);
+      if (t !== 'chưa thu tiền' && t !== 'chua thu tien' && t !== 'thu tiền ngay' && t !== 'thu tien ngay') {
+        continue;
+      }
+      if (!isVisible(el)) continue;
       if (t === 'chưa thu tiền' || t === 'chua thu tien') {
         unpaidEl = el;
-      } else if (t === 'thu tiền ngay' || t === 'thu tien ngay') {
+      } else {
         paidEl = el;
       }
       if (unpaidEl && paidEl) break;
@@ -579,8 +582,28 @@
         dlgText.includes('muốn sửa không') ||
         dlgText.includes('phát hành hóa đơn điện tử'));
 
+    const knownSavePostNotices = [
+      'bạn có muốn',
+      'có muốn',
+      'tiếp tục',
+      'cất',
+      'ghi sổ',
+      'chứng từ',
+      'số lượng',
+      'tồn kho',
+      'giá vốn',
+      'đơn giá',
+      'chênh lệch',
+      'bảng kê',
+      'hóa đơn',
+      'trạng thái',
+      'cảnh báo',
+      'đã tồn tại',
+      'tự động'
+    ];
     const isSaveOrPostNotice =
-      allowedKinds.includes('save') || allowedKinds.includes('post');
+      (allowedKinds.includes('save') || allowedKinds.includes('post')) &&
+      knownSavePostNotices.some((kw) => dlgText.includes(kw));
 
     if (isUnpostConfirm || isEditConfirm || isSaveOrPostNotice) {
       const okBtn = findButtonByText(dlg, ['có', 'đồng ý', 'ok', 'xác nhận', 'tiếp tục'], false);
@@ -1315,6 +1338,25 @@
     await waitFor(() => Boolean(getCurrentlyOpenRefNo()), 4000, 150);
     await waitNoLoading(6000);
     await sleep(320);
+
+    // Verify opened voucher actually matches targetVoucher (guards against virtual-table row shift)
+    const openedId = getCurrentlyOpenIdentity();
+    const normCode = (v) => String(v || '').trim().toUpperCase();
+    const wantInv = normCode(targetVoucher.invNo);
+    const gotInv = normCode(openedId.invNo);
+    const wantRef = normCode(targetVoucher.refNo);
+    const gotRef = normCode(openedId.refNo);
+    const invMismatch = Boolean(wantInv && gotInv && wantInv !== gotInv);
+    const refMismatch = Boolean(!wantInv && wantRef && gotRef && wantRef !== gotRef);
+    if (invMismatch || refMismatch) {
+      const gotLabel = openedId.displayLabel || gotInv || gotRef || '(không rõ)';
+      try {
+        await closeVoucherDetail(detail, log);
+      } catch (_) {}
+      throw new Error(
+        `Mở nhầm chứng từ (${gotLabel} thay vì ${label}) do bảng MISA vừa cuộn lại — đã đóng để tránh sửa nhầm.`
+      );
+    }
     return detail;
   }
 
@@ -2094,162 +2136,177 @@
     }
     checkAbort();
 
-    // 3. Switch payment status
-    if (changeItem.direction === 'UNPAID_TO_PAID') {
-      const paidOpt = findRadioOption(detail, 'Thu tiền ngay');
-      if (!paidOpt) {
-        throw new Error('Không tìm thấy tùy chọn "Thu tiền ngay" trên chứng từ.');
-      }
-      if (!paidOpt.checked) {
-        log(`Chuyển ${refNo}: Chưa thu tiền → Thu tiền ngay...`);
-        fireClick(paidOpt.clickTarget);
-        await sleep(450);
-
-        const verifyPaid = findRadioOption(detail, 'Thu tiền ngay');
-        if (verifyPaid && !verifyPaid.checked && verifyPaid.input) {
-          fireClick(verifyPaid.input);
-          await sleep(300);
+    try {
+      // 3. Switch payment status
+      if (changeItem.direction === 'UNPAID_TO_PAID') {
+        const paidOpt = findRadioOption(detail, 'Thu tiền ngay');
+        if (!paidOpt) {
+          throw new Error('Không tìm thấy tùy chọn "Thu tiền ngay" trên chứng từ.');
         }
-      } else {
-        log(`Trạng thái "Thu tiền ngay" đã được chọn sẵn.`);
-      }
+        if (!paidOpt.checked) {
+          log(`Chuyển ${refNo}: Chưa thu tiền → Thu tiền ngay...`);
+          fireClick(paidOpt.clickTarget);
+          await sleep(450);
 
-      // Check unexpected dialog right after radio toggle
-      const dlg = findMessageDialog();
-      if (dlg) {
-        throw new Error(`MISA hiện hộp thoại sau khi chọn Thu tiền ngay: "${(dlg.innerText || '').trim().slice(0, 180)}"`);
-      }
-
-      // Ensure "Tiền mặt" is selected in the combobox next to "Thu tiền ngay"
-      await ensureCashMethodSelected(detail, findRadioOption(detail, 'Thu tiền ngay'), log);
-    } else if (changeItem.direction === 'PAID_TO_UNPAID') {
-      const unpaidOpt = findRadioOption(detail, 'Chưa thu tiền');
-      if (!unpaidOpt) {
-        throw new Error('Không tìm thấy tùy chọn "Chưa thu tiền" trên chứng từ.');
-      }
-      if (!unpaidOpt.checked) {
-        log(`Chuyển ${refNo}: Tiền mặt → Chưa thu tiền...`);
-        fireClick(unpaidOpt.clickTarget);
-        await sleep(550);
-
-        const verifyUnpaid = findRadioOption(detail, 'Chưa thu tiền');
-        if (verifyUnpaid && !verifyUnpaid.checked && verifyUnpaid.input) {
-          fireClick(verifyUnpaid.input);
-          await sleep(350);
+          const verifyPaid = findRadioOption(detail, 'Thu tiền ngay');
+          if (verifyPaid && !verifyPaid.checked && verifyPaid.input) {
+            fireClick(verifyPaid.input);
+            await sleep(300);
+          }
+        } else {
+          log(`Trạng thái "Thu tiền ngay" đã được chọn sẵn.`);
         }
+
+        // Check unexpected dialog right after radio toggle
+        const dlg = findMessageDialog();
+        if (dlg) {
+          throw new Error(`MISA hiện hộp thoại sau khi chọn Thu tiền ngay: "${(dlg.innerText || '').trim().slice(0, 180)}"`);
+        }
+
+        // Ensure "Tiền mặt" is selected in the combobox next to "Thu tiền ngay"
+        await ensureCashMethodSelected(detail, findRadioOption(detail, 'Thu tiền ngay'), log);
+      } else if (changeItem.direction === 'PAID_TO_UNPAID') {
+        const unpaidOpt = findRadioOption(detail, 'Chưa thu tiền');
+        if (!unpaidOpt) {
+          throw new Error('Không tìm thấy tùy chọn "Chưa thu tiền" trên chứng từ.');
+        }
+        if (!unpaidOpt.checked) {
+          log(`Chuyển ${refNo}: Tiền mặt → Chưa thu tiền...`);
+          fireClick(unpaidOpt.clickTarget);
+          await sleep(550);
+
+          const verifyUnpaid = findRadioOption(detail, 'Chưa thu tiền');
+          if (verifyUnpaid && !verifyUnpaid.checked && verifyUnpaid.input) {
+            fireClick(verifyUnpaid.input);
+            await sleep(350);
+          }
+        } else {
+          log(`Trạng thái "Chưa thu tiền" đã được chọn sẵn.`);
+        }
+
+        const dlg = findMessageDialog();
+        if (dlg) {
+          throw new Error(`MISA hiện hộp thoại sau khi chọn Chưa thu tiền: "${(dlg.innerText || '').trim().slice(0, 180)}"`);
+        }
+
+        // 4. Update EVERY row's TK công nợ -> 1388 (automatically skips rows already 1388)
+        await setAllDebtAccounts(detail, debtAcc, log);
       } else {
-        log(`Trạng thái "Chưa thu tiền" đã được chọn sẵn.`);
+        throw new Error(`Hướng chuyển không xác định: ${changeItem.direction}`);
       }
 
-      const dlg = findMessageDialog();
-      if (dlg) {
-        throw new Error(`MISA hiện hộp thoại sau khi chọn Chưa thu tiền: "${(dlg.innerText || '').trim().slice(0, 180)}"`);
-      }
-
-      // 4. Update EVERY row's TK công nợ -> 1388 (automatically skips rows already 1388)
-      await setAllDebtAccounts(detail, debtAcc, log);
-    } else {
-      throw new Error(`Hướng chuyển không xác định: ${changeItem.direction}`);
-    }
-
-    checkAbort();
-
-    // 5. Save or stop for review
-    if (!opts.autoSave) {
-      log(
-        `✅ Đã điền xong phiếu ${refNo} (chế độ An toàn - CHƯA bấm Cất). Bạn kiểm tra lại rồi bấm Cất (và Ghi sổ lại nếu cần) trên MISA nhé!`
-      );
-      return { saved: false, key: voucherKey, refNo: voucher.refNo, invNo: voucher.invNo, displayLabel };
-    }
-
-    // Auto-save mode: prefer standalone "Cất" first so we can verify & click "Ghi sổ" if not auto-posted
-    const saveBtn =
-      findButtonByText(detail, ['cất'], false) ||
-      findButtonByText(detail, ['cất và đóng'], false);
-
-    if (!saveBtn || isDisabled(saveBtn)) {
-      throw new Error('Không tìm thấy nút "Cất" đang bật để lưu chứng từ.');
-    }
-
-    const saveLabel = (saveBtn.innerText || saveBtn.textContent || 'Cất').trim();
-    log(`Đang bấm "${saveLabel}" cho ${refNo}...`);
-    fireClick(saveBtn);
-
-    // Wait for save completion while auto-confirming MISA's OK/Đồng ý/Có notice dialogs
-    let saveDeadline = Date.now() + 20000;
-    let lastSaveClickAt = Date.now();
-    let saveAttempts = 1;
-    let saveDialogCount = 0;
-    while (Date.now() < saveDeadline) {
       checkAbort();
-      await sleep(220);
 
-      if (findMessageDialog()) {
-        saveDialogCount++;
-        if (saveDialogCount > 4) {
-          throw new Error(`Gặp quá nhiều hộp thoại khi Cất phiếu ${refNo}. Đã dừng để bạn kiểm tra.`);
-        }
-        await handleKnownConfirmDialog(['save'], `Cất phiếu ${refNo}`, log);
-        saveDeadline = Math.max(saveDeadline, Date.now() + 16000);
-        lastSaveClickAt = Date.now();
-        continue;
+      // 5. Save or stop for review
+      if (!opts.autoSave) {
+        log(
+          `✅ Đã điền xong phiếu ${refNo} (chế độ An toàn - CHƯA bấm Cất). Bạn kiểm tra lại rồi bấm Cất (và Ghi sổ lại nếu cần) trên MISA nhé!`
+        );
+        return { saved: false, key: voucherKey, refNo: voucher.refNo, invNo: voucher.invNo, displayLabel };
       }
 
-      if (isLoadingOverlayVisible()) {
-        saveDeadline = Math.max(saveDeadline, Date.now() + 10000);
-        continue;
+      // Auto-save mode: prefer standalone "Cất" first so we can verify & click "Ghi sổ" if not auto-posted
+      const saveBtn =
+        findButtonByText(detail, ['cất'], false) ||
+        findButtonByText(detail, ['cất và đóng'], false);
+
+      if (!saveBtn || isDisabled(saveBtn)) {
+        throw new Error('Không tìm thấy nút "Cất" đang bật để lưu chứng từ.');
       }
 
-      if (!findVoucherDetailContainer()) break;
-      const unpostNow = findButtonByText(detail, ['bỏ ghi'], false);
-      const postNow = findButtonByText(detail, ['ghi sổ'], false);
-      if (unpostNow || postNow || !isEditModeActive(detail)) {
-        // Brief pause in case a post-save OK notice pops up right as form exits Edit mode
-        await sleep(350);
+      const saveLabel = (saveBtn.innerText || saveBtn.textContent || 'Cất').trim();
+      log(`Đang bấm "${saveLabel}" cho ${refNo}...`);
+      fireClick(saveBtn);
+
+      // Wait for save completion while auto-confirming MISA's OK/Đồng ý/Có notice dialogs
+      let saveDeadline = Date.now() + 20000;
+      let lastSaveClickAt = Date.now();
+      let saveAttempts = 1;
+      let saveDialogCount = 0;
+      while (Date.now() < saveDeadline) {
+        checkAbort();
+        await sleep(220);
+
         if (findMessageDialog()) {
           saveDialogCount++;
-          await handleKnownConfirmDialog(['save'], `sau khi Cất phiếu ${refNo}`, log);
-        }
-        break;
-      }
-
-      // If MISA ignored the click (still in Edit mode, no dialog, no loading) -> wait 10s before retrying "Cất"
-      if (Date.now() - lastSaveClickAt > 10000 && saveAttempts < 3) {
-        const retrySaveBtn =
-          findButtonByText(detail, ['cất'], false) ||
-          findButtonByText(detail, ['cất và đóng'], false);
-        if (retrySaveBtn && !isDisabled(retrySaveBtn)) {
-          saveAttempts++;
-          log(`Chưa thấy phản hồi sau lần bấm "${saveLabel}" #${saveAttempts - 1} → tự bấm lại lần #${saveAttempts}...`);
-          fireClick(retrySaveBtn);
+          if (saveDialogCount > 4) {
+            throw new Error(`Gặp quá nhiều hộp thoại khi Cất phiếu ${refNo}. Đã dừng để bạn kiểm tra.`);
+          }
+          await handleKnownConfirmDialog(['save'], `Cất phiếu ${refNo}`, log);
+          saveDeadline = Math.max(saveDeadline, Date.now() + 16000);
           lastSaveClickAt = Date.now();
-          saveDeadline = Math.max(saveDeadline, Date.now() + 14000);
+          continue;
+        }
+
+        if (isLoadingOverlayVisible()) {
+          saveDeadline = Math.max(saveDeadline, Date.now() + 10000);
+          continue;
+        }
+
+        if (!findVoucherDetailContainer()) break;
+        const unpostNow = findButtonByText(detail, ['bỏ ghi'], false);
+        const postNow = findButtonByText(detail, ['ghi sổ'], false);
+        if (unpostNow || postNow || !isEditModeActive(detail)) {
+          // Brief pause in case a post-save OK notice pops up right as form exits Edit mode
+          await sleep(350);
+          if (findMessageDialog()) {
+            saveDialogCount++;
+            await handleKnownConfirmDialog(['save'], `sau khi Cất phiếu ${refNo}`, log);
+          }
+          break;
+        }
+
+        // If MISA ignored the click (still in Edit mode, no dialog, no loading) -> wait 10s before retrying "Cất"
+        if (Date.now() - lastSaveClickAt > 10000 && saveAttempts < 3) {
+          const retrySaveBtn =
+            findButtonByText(detail, ['cất'], false) ||
+            findButtonByText(detail, ['cất và đóng'], false);
+          if (retrySaveBtn && !isDisabled(retrySaveBtn)) {
+            saveAttempts++;
+            log(`Chưa thấy phản hồi sau lần bấm "${saveLabel}" #${saveAttempts - 1} → tự bấm lại lần #${saveAttempts}...`);
+            fireClick(retrySaveBtn);
+            lastSaveClickAt = Date.now();
+            saveDeadline = Math.max(saveDeadline, Date.now() + 14000);
+          }
         }
       }
+
+      await waitNoLoading(12000);
+      if (findMessageDialog()) {
+        await handleKnownConfirmDialog(['save'], `sau khi Cất phiếu ${refNo}`, log);
+      }
+
+      if (findVoucherDetailContainer() && isEditModeActive(detail)) {
+        throw new Error(
+          `Đã bấm "${saveLabel}" (${saveAttempts} lần) cho ${refNo} nhưng MISA vẫn ở chế độ Sửa (chưa lưu được). Đã dừng để bạn kiểm tra.`
+        );
+      }
+
+      // 6. Check posting state and re-post ("Ghi sổ" lại) if MISA left it unposted!
+      await postOpenVoucherIfNeeded(detail, refNo, log, Boolean(editInfo && editInfo.wasPosted));
+
+      // 7. Close voucher detail and return to SAVoucher list if requested
+      if (opts.closeAfterSave && findVoucherDetailContainer()) {
+        await closeVoucherDetail(detail, log);
+      }
+
+      await sleep(300);
+      log(`✅ Hoàn tất ${displayLabel} (Cất & Ghi sổ)!`);
+      return { saved: true, key: voucherKey, refNo: voucher.refNo, invNo: voucher.invNo, displayLabel };
+    } catch (err) {
+      const stillOpen = findVoucherDetailContainer();
+      const isUnpostedNow =
+        stillOpen &&
+        (isEditModeActive(stillOpen) ||
+          Boolean(findButtonByText(stillOpen, ['ghi sổ'], false)) ||
+          !findButtonByText(stillOpen, ['bỏ ghi'], false));
+      if (editInfo && editInfo.wasPosted && isUnpostedNow && err) {
+        err.leftUnposted = true;
+        err.leftUnpostedLabel = displayLabel;
+        log(`⚠️ Cảnh báo: Phiếu ${displayLabel} đã Bỏ ghi nhưng chưa kịp Ghi sổ lại.`);
+      }
+      throw err;
     }
-
-    await waitNoLoading(12000);
-    if (findMessageDialog()) {
-      await handleKnownConfirmDialog(['save'], `sau khi Cất phiếu ${refNo}`, log);
-    }
-
-    if (findVoucherDetailContainer() && isEditModeActive(detail)) {
-      throw new Error(
-        `Đã bấm "${saveLabel}" (${saveAttempts} lần) cho ${refNo} nhưng MISA vẫn ở chế độ Sửa (chưa lưu được). Đã dừng để bạn kiểm tra.`
-      );
-    }
-
-    // 6. Check posting state and re-post ("Ghi sổ" lại) if MISA left it unposted!
-    await postOpenVoucherIfNeeded(detail, refNo, log, Boolean(editInfo && editInfo.wasPosted));
-
-    // 7. Close voucher detail and return to SAVoucher list if requested
-    if (opts.closeAfterSave && findVoucherDetailContainer()) {
-      await closeVoucherDetail(detail, log);
-    }
-
-    await sleep(300);
-    log(`✅ Hoàn tất ${displayLabel} (Cất & Ghi sổ)!`);
-    return { saved: true, key: voucherKey, refNo: voucher.refNo, invNo: voucher.invNo, displayLabel };
   }
 
   /**
@@ -2310,7 +2367,14 @@
     } catch (err) {
       if (err && err.message === 'USER_ABORTED') {
         log('🛑 Đã dừng khẩn cấp theo yêu cầu người dùng.');
-        return { ok: false, aborted: true, completedRefs: completedKeys, completedKeys: completedKeys };
+        return {
+          ok: false,
+          aborted: true,
+          leftUnposted: Boolean(err.leftUnposted),
+          leftUnpostedLabel: err.leftUnpostedLabel || '',
+          completedRefs: completedKeys,
+          completedKeys: completedKeys
+        };
       }
       if (err && err.code === 'VOUCHER_LOCKED') {
         const curOpen = getCurrentlyOpenIdentity();
@@ -2334,7 +2398,14 @@
         };
       }
       log(`❌ LỖI: ${err.message || err}`);
-      return { ok: false, error: err.message || String(err), completedRefs: completedKeys, completedKeys: completedKeys };
+      return {
+        ok: false,
+        error: err.message || String(err),
+        leftUnposted: Boolean(err && err.leftUnposted),
+        leftUnpostedLabel: (err && err.leftUnpostedLabel) || '',
+        completedRefs: completedKeys,
+        completedKeys: completedKeys
+      };
     } finally {
       running = false;
     }

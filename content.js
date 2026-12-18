@@ -722,12 +722,16 @@
         return copy;
       });
 
+      const savedAlreadyKeys = [];
+      for (const [k, st] of state.doneStatus.entries()) {
+        if (st === 'saved') savedAlreadyKeys.push(k);
+      }
       const maxChanges = Math.max(1, Math.min(20, Number(elMaxChanges.value) || 10));
       const solveRes = solver.solveReconciliation(adjustedVouchers, target, {
         maxChanges: maxChanges,
         timeLimitMs: 5000,
         maxSolutions: 5,
-        excludedRefs: Array.from(state.lockedRefs.keys())
+        excludedRefs: Array.from(new Set([...Array.from(state.lockedRefs.keys()), ...savedAlreadyKeys]))
       });
 
       state.doneStatus.clear();
@@ -1428,8 +1432,41 @@
         <span class="mvnp-legend-chip mvnp-legend-keep">Giữ Chưa TT</span>
         <span class="mvnp-legend-chip mvnp-legend-u2p">💵 Chưa → Đã (TM)</span>
         <span class="mvnp-legend-chip mvnp-legend-p2u">🔷 Đã → Chưa (TK ${esc(elDebtAcc.value.trim() || '1388')})</span>
+        ${
+          sol.diff !== 0 || !res.foundExact
+            ? '<button type="button" id="mvnp-btn-why-diff" class="mvnp-btn mvnp-btn-secondary mvnp-btn-xs" style="margin-left:auto;">❓ Vì sao lệch</button>'
+            : ''
+        }
       </div>
+      <div id="mvnp-why-diff-box" style="display:none;margin-top:6px;padding:7px 9px;border-radius:7px;background:#fffbeb;border:1px solid #fde68a;font-size:11px;color:#78350f;line-height:1.45;"></div>
     `;
+
+    const btnWhyDiff = elSummary.querySelector('#mvnp-btn-why-diff');
+    const boxWhyDiff = elSummary.querySelector('#mvnp-why-diff-box');
+    if (btnWhyDiff && boxWhyDiff) {
+      btnWhyDiff.addEventListener('click', () => {
+        if (boxWhyDiff.style.display !== 'none') {
+          boxWhyDiff.style.display = 'none';
+          return;
+        }
+        const totalRead = Array.isArray(state.vouchers) ? state.vouchers.length : res.validCount || 0;
+        const skippedCount = Array.isArray(res.skipped) ? res.skipped.length : 0;
+        const lockedCount = state.lockedRefs ? state.lockedRefs.size : res.lockedCount || 0;
+        const pages = (state.readMeta && state.readMeta.pagesScanned) || 1;
+        const diffAbs = Math.abs(Number(sol.diff) || 0);
+        const hints = [];
+        if (skippedCount > 0) hints.push(`Có ${skippedCount} dòng bị bỏ qua (thanh toán một phần / âm / 0đ).`);
+        if (lockedCount > 0) hints.push(`Có ${lockedCount} phiếu khóa không được đụng tới.`);
+        if (diffAbs > 0 && diffAbs <= 5000) hints.push('Lệch nhỏ có thể do làm tròn/phí hoặc khách chuyển dư/thiếu lẻ.');
+        if (diffAbs > 5000) hints.push('Kiểm tra lại Bộ lọc MISA (đã chọn "Tất cả" TT thanh toán chưa) hoặc giao dịch VNPay cuối ngày bị đẩy sang hôm sau.');
+        boxWhyDiff.innerHTML = `
+          <div><strong>Chẩn đoán nhanh:</strong> Quét ${totalRead} phiếu (${pages} trang) • Hợp lệ: ${res.validCount || 0} • Bỏ qua: ${skippedCount} • Khóa: ${lockedCount}</div>
+          <div style="margin-top:3px;"><strong>Lệch còn lại:</strong> ${esc(solver.formatMoneyVND(sol.diff))}đ</div>
+          <div style="margin-top:3px;">💡 ${esc(hints.join(' '))}</div>
+        `;
+        boxWhyDiff.style.display = 'block';
+      });
+    }
 
     // Status banner
     const warnings = [];
@@ -1800,6 +1837,10 @@
 
   // Main Solve button (reuses saved plan for the date unless target changed or forceFresh === true)
   async function handleSolve(forceFresh, solveMeta) {
+    if (editor.isRunning() || (batch && batch.isRunning())) {
+      setStatus('warn', '⏳ Đang có tiến trình tự động chạy — vui lòng chờ xong hoặc bấm Dừng (ESC).');
+      return;
+    }
     const isForce = forceFresh === true;
     const lockedNotice = solveMeta && solveMeta.lockedNotice;
     const rawTarget = elTarget.value.trim();
@@ -1839,7 +1880,12 @@
       // Reuse saved plan for this date only when target matches, user didn't force fresh search,
       // and either the saved plan is already close (|diff| <= 5000) or already has completed edits.
       const savedSol = existingPlan && existingPlan.solutions && existingPlan.solutions[existingPlan.selectedIdx || 0];
-      const savedDiffAbs = savedSol ? Math.abs(Number(savedSol.diff) || 0) : Infinity;
+      const savedRawDiff = existingPlan && Number.isFinite(Number(existingPlan.diff))
+        ? existingPlan.diff
+        : savedSol
+          ? savedSol.diff
+          : Infinity;
+      const savedDiffAbs = Math.abs(Number(savedRawDiff));
       const canReuseSavedPlan = Boolean(existingPlan && existingPlan.target === target);
       if (!isForce && canReuseSavedPlan) {
         const stats = applySavedPlan(existingPlan, readRes.vouchers, true, readRes);
@@ -1855,21 +1901,31 @@
         );
       }
 
-      // If switched to a completely different date without a saved plan, reset lockedRefs for the new date
+      // If switched to a completely different date, restore lockedRefs for that date;
+      // otherwise keep current lockedRefs (and merge any persisted lockedRefs).
       if (switchedDate) {
         state.lockedRefs.clear();
-        if (existingPlan && Array.isArray(existingPlan.lockedRefs)) {
-          for (const lk of existingPlan.lockedRefs) {
-            const entry = normalizeLockedEntry(lk, lk && lk.reason);
-            if (entry.key) state.lockedRefs.set(entry.key, entry);
+      }
+      if (existingPlan && Array.isArray(existingPlan.lockedRefs)) {
+        for (const lk of existingPlan.lockedRefs) {
+          const entry = normalizeLockedEntry(lk, lk && lk.reason);
+          if (entry.key && !state.lockedRefs.has(entry.key)) {
+            state.lockedRefs.set(entry.key, entry);
           }
         }
       }
 
-      // Fresh solve for this date (or new target), ALWAYS excluding locked/immutable vouchers!
+      // Fresh solve for this date (or new target), ALWAYS excluding locked/immutable vouchers
+      // (and already-saved vouchers when re-solving due to a locked voucher)!
+      const savedDoneKeys = [];
+      if (solveMeta && solveMeta.lockedNotice) {
+        for (const [k, st] of state.doneStatus.entries()) {
+          if (st === 'saved') savedDoneKeys.push(k);
+        }
+      }
       state.doneStatus.clear();
       const maxChanges = Math.max(1, Math.min(20, Number(elMaxChanges.value) || 10));
-      const excludedRefs = Array.from(state.lockedRefs.keys());
+      const excludedRefs = Array.from(new Set([...Array.from(state.lockedRefs.keys()), ...savedDoneKeys]));
       const solveRes = solver.solveReconciliation(readRes.vouchers, target, {
         maxChanges: maxChanges,
         timeLimitMs: 5000,
@@ -2237,6 +2293,7 @@
 
   // Live watcher for open voucher Resume bar + list table auto-restore & manual-edit sync
   setInterval(() => {
+    if (panel.classList.contains('hidden')) return;
     refreshResumeBanner(false);
     syncTableAndAutoRestore();
   }, 750);
@@ -2424,9 +2481,12 @@
               const p = state.datePlans[it.dateKey];
               if (p) {
                 const sol = p.solutions && p.solutions[p.selectedIdx || 0];
-                const totalC = sol && Array.isArray(sol.changes) ? sol.changes.length : 0;
-                const doneC = Array.isArray(p.doneKeys) ? p.doneKeys.length : 0;
-                const diffAbs = sol ? Math.abs(Number(sol.diff) || 0) : Infinity;
+                const pChanges = Array.isArray(p.changes) ? p.changes : sol && Array.isArray(sol.changes) ? sol.changes : [];
+                const pDone = Array.isArray(p.doneRefs) ? p.doneRefs : Array.isArray(p.doneKeys) ? p.doneKeys : [];
+                const rawDiff = Number.isFinite(Number(p.diff)) ? p.diff : sol ? sol.diff : Infinity;
+                const totalC = pChanges.length;
+                const doneC = pDone.length;
+                const diffAbs = Math.abs(Number(rawDiff));
                 const tol = Math.max(0, Number(elBatchTol.value) || 0);
                 if (totalC > 0 && doneC >= totalC && diffAbs <= tol) {
                   it.status = 'ok_fixed';
@@ -2966,6 +3026,17 @@
 
   function applyBatchLiveSyncToSingleTab(sync) {
     if (!sync) return;
+    const switchedDay = Boolean(sync.dateKey && sync.dateKey !== state.activeDateKey);
+    if (switchedDay && !sync.solveRes) {
+      // Clear stale result from previous day before switching to new day's filtering/scanning
+      state.result = null;
+      state.solutionIndex = 0;
+      state.usingSavedPlan = false;
+      state.doneStatus.clear();
+      state.selectedRefs.clear();
+      state.lockedRefs.clear();
+    }
+
     state.batchLiveMeta = {
       dateKey: sync.dateKey,
       dayIndex: sync.dayIndex || 1,
@@ -3008,7 +3079,7 @@
       }
     }
 
-    if (state.activeDateKey && state.result && state.result.ok) {
+    if (state.activeDateKey && sync.solveRes && sync.solveRes.ok && state.result === sync.solveRes) {
       saveCurrentPlanForDate(state.activeDateKey);
     }
 
@@ -3109,11 +3180,15 @@
           tolerance: tol,
           maxChanges: maxChanges,
           debtAccount: debtAcc,
-          checkOnly: checkOnly
+          checkOnly: checkOnly,
+          getLockedEntriesForDate: (dk) => (state.datePlans[dk] && state.datePlans[dk].lockedRefs) || []
         },
         {
           onLog: addLog,
           onLiveDaySync: applyBatchLiveSyncToSingleTab,
+          onProgressReport: (sRows, dRows) => {
+            saveLastBatchReport(sRows, dRows);
+          },
           onDayUpdate: (itemId, patch) => {
             const target = batchState.items.find((x) => x.id === itemId);
             if (target) {

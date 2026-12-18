@@ -1,4 +1,4 @@
-# ⚡ MISA VNPay Auto — Chrome / Edge Extension (`v2.2.18`)
+# ⚡ MISA VNPay Auto — Chrome / Edge Extension (`v2.2.21`)
 
 Tự động đối chiếu tổng tiền VNPay cuối ngày trực tiếp trên **MISA AMIS Kế toán** (`https://actapp.misa.vn/app/SA/SAVoucher`) và hỗ trợ tự động sửa phiếu đúng quy trình:
 
@@ -63,7 +63,31 @@ Tự động đối chiếu tổng tiền VNPay cuối ngày trực tiếp trên
 
 ---
 
-## 3. Cập nhật khi có bản mới
+## 3. Cải tiến an toàn & tính năng nâng cao (`v2.2.19` – `v2.2.21`)
+
+### 3.1. Kiểm tra an toàn P0 (`v2.2.19`) — chống sửa nhầm, chống mất dữ liệu
+- **Xác minh bộ lọc ngày & quét đủ dữ liệu trước khi sửa:** Khi tự mở `Bộ lọc`, tool kiểm tra đúng chip ngày hạch toán và đóng drawer trước khi đọc *(tránh đọc nhầm dữ liệu ngày cũ)*. Nếu dữ liệu đọc về thiếu/cảnh báo hoặc lệch ngày `deriveDateKey`, batch **chặn sửa ngay** thay vì sửa trên dữ liệu sai.
+- **Không ghi đè phương án cũ sang ngày mới:** Khi batch chuyển sang ngày kế tiếp, kết quả cũ của ngày trước bị xóa khỏi `state.result` và chỉ lưu phương án mới khi lần giải mới thực sự thành công (`solveRes.ok`) — tránh lưu nhầm phương án ngày cũ đè lên ngày mới.
+- **Xác minh đúng phiếu vừa mở:** Sau khi mở chứng từ, tool đối chiếu lại `Số hóa đơn` / `Số chứng từ` để chắc chắn đúng phiếu cần sửa *(tránh bảng cuộn ảo mở nhầm sang dòng khác)*.
+- **Thu hẹp hộp thoại được tự bấm `Có`:** Chỉ tự động xác nhận các thông báo thuộc đúng luồng `Cất` / `Ghi sổ`; các cảnh báo khác sẽ dừng lại để người dùng quyết định.
+- **Giữ đủ số phiếu đã sửa & cảnh báo phiếu chưa ghi sổ:** Nếu xảy ra lỗi/dừng giữa chừng, báo cáo vẫn giữ nguyên các phiếu đã sửa và liệt kê các phiếu đã `Bỏ ghi` nhưng chưa kịp `Ghi sổ` lại (`leftUnposted`) để bạn xử lý ngay; kết quả `afterUnpaid` cũng được cập nhật đúng khi chỉ sửa một phần theo ngưỡng lệch.
+
+### 3.2. Sửa lỗi P1 (`v2.2.20`) — giải lại an toàn, dữ liệu Excel chính xác
+- **Không đảo lại phiếu đã sửa khi giải lại:** Sau khi loại phiếu khóa (`🔒`), các phiếu **đã sửa xong** *(theo `doneKeysSet` / `doneStatus`)* được đưa vào danh sách `excludedRefs` khi giải lại — tool chỉ tìm phương án thay thế trên phần còn lại, không chọn lại phiếu đã chuyển trạng thái.
+- **Xử lý trùng `Số hóa đơn` an toàn:** Nếu 2 chứng từ khác `Số chứng từ` (`refNo`) vô tình trùng `Số hóa đơn`, tool dùng khóa riêng `INV:<số>#<refNo>` cho dòng trùng để không ghi đè mất phiếu.
+- **Ô `"-"` / `"—"` trong Excel được coi là rỗng:** Trả về `NaN` thay vì `0` — tránh hiểu nhầm ô trống thành mục tiêu `0đ`.
+- **Dùng chung danh sách phiếu khóa giữa 2 tab:** Tab `⚡ 1 ngày` và tab `📋 Theo danh sách` dùng chung `lockedRefs` đã lưu, khóa phiếu ở tab này có hiệu lực ngay ở tab kia.
+- **Đồng bộ đúng cấu trúc dữ liệu tiến độ:** Đọc đúng schema `plan.changes` / `plan.diff` / `plan.doneRefs` khi đồng bộ kết quả giữa 2 tab, và chặn phím `Enter` ở ô mục tiêu khi batch đang chạy để không vô tình kích hoạt lại.
+
+### 3.3. Tối ưu P2 & tính năng mới (`v2.2.21`)
+- **Nút `❓ Vì sao lệch`:** Chẩn đoán nhanh nguyên nhân lệch giữa tổng VNPay và tổng `Chưa thanh toán` *(phiếu khóa, độ lệch trong ngưỡng, chênh lệch thực tế...)* để bạn biết nên sửa hay chấp nhận.
+- **Tự lưu báo cáo batch sau mỗi ngày:** Kết quả từng ngày được ghi dần (`onProgressReport`) ngay khi ngày đó xong — lỡ `F5` hay tải lại giữa chừng cũng **không mất tiến độ/báo cáo** đã chạy.
+- **Tối ưu CPU khi thu gọn panel:** Dừng vòng quét `setInterval` 750ms khi panel đang thu gọn, và tối ưu `findVoucherDetailContainer` kiểm tra text trước khi gọi `isVisible` (`getComputedStyle`) — giảm tải CPU khi treo panel thu gọn suốt ngày.
+- **Lọc dữ liệu riêng tư kỹ hơn:** `sanitizeText` lọc thêm ngày (`<date>`) và nhãn khách hàng (`<customer>`) trước khi gửi log ẩn danh; khi đọc Excel trùng ngày thì giữ dòng mới nhất (`itemsByDate`) thay vì nhân đôi.
+
+---
+
+## 4. Cập nhật khi có bản mới
 
 - Khi có phiên bản mới trên GitHub Pages, Extension sẽ tự báo **`🔔 Có bản mới v...`** ở đầu panel (và hiện chuông `🔔` trên nút nổi).
 - **Máy cài Cách A (Chrome Load unpacked):**
@@ -74,7 +98,7 @@ Tự động đối chiếu tổng tiền VNPay cuối ngày trực tiếp trên
 
 ---
 
-## 4. Dành cho người phát triển (Phát hành bản mới & Debug)
+## 5. Dành cho người phát triển (Phát hành bản mới & Debug)
 
 ### Phát hành phiên bản mới lên GitHub Pages (30 giây)
 1. Sửa code và tăng số `"version"` trong `manifest.json` (VD `1.9.0` → `1.10.0`).
