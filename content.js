@@ -1394,7 +1394,7 @@
       res.initialNeed < 0
         ? 'Âm: Chưa TT → Đã TT'
         : res.initialNeed > 0
-          ? 'Dương: Đã TT → Chưa TT (TK 1388)'
+          ? `Dương: Đã TT → Chưa TT (TK ${elDebtAcc.value.trim() || '1388'})`
           : 'Đã khớp!';
 
     const pagesInfo =
@@ -1489,12 +1489,16 @@
           `🎉 <strong>Hoàn tất ${doneChanges}/${totalChanges} phiếu</strong> của ngày ${esc(state.activeDateKey || '')}! (Lệch hiện tại: <strong>${esc(solver.formatMoneyVND(res.initialNeed))}</strong>)`
         );
       } else {
-        let msg = `📌 Áp dụng lại phương án đã lưu ngày <strong>${esc(state.activeDateKey || '')}</strong>: đã xong <strong>${doneChanges}/${totalChanges}</strong>, còn <strong>${pendingChanges} phiếu</strong> cần sửa tiếp.`;
+        const extraNotes = [];
         if (res.missingCount > 0) {
-          msg += ` (Có ${res.missingCount} phiếu không thấy trên bảng hiện tại)`;
+          extraNotes.push(`Có ${res.missingCount} phiếu không thấy trên bảng hiện tại.`);
         }
-        if (warnings.length) msg += '<br/>' + warnings.map(esc).join('<br/>');
-        setStatus('info', msg);
+        if (warnings.length) extraNotes.push(...warnings.map(esc));
+        if (extraNotes.length > 0) {
+          setStatus('info', extraNotes.join('<br/>'));
+        } else {
+          setStatus('', '');
+        }
       }
     } else if (res.foundExact && sol.changeCount === 0) {
       setStatus('ok', '✅ <strong>Tổng Chưa thanh toán hiện tại đã KHỚP 100%</strong>, không cần sửa phiếu nào!');
@@ -1743,8 +1747,11 @@
     const sol = getActiveSolution();
     if (!sol) return;
     const count = sol.changes.filter((c) => state.selectedRefs.has(vKey(c.voucher))).length;
-    const modeLabel = elAutoSave.checked ? 'Tự sửa, Cất & Ghi sổ' : 'Tự điền phiếu đầu (An toàn)';
-    elBtnRunAll.textContent = `⚡ ${modeLabel} (${count} phiếu)`;
+    if (elAutoSave.checked) {
+      elBtnRunAll.textContent = `⚡ Sửa & Ghi sổ (${count} phiếu)`;
+    } else {
+      elBtnRunAll.textContent = '⚡ Điền thử phiếu đầu (An toàn)';
+    }
   }
 
   async function executeChanges(changeItems, extraOpts) {
@@ -2068,7 +2075,7 @@
     panel.classList.toggle('mvnp-wide', Boolean(isWide));
     if (elBtnExpand) {
       elBtnExpand.textContent = isWide ? '➡⬅' : '⬌';
-      elBtnExpand.title = isWide ? 'Thu hẹp về 1 cột (430px)' : 'Mở rộng 2 cột: chi tiết & danh sách sang bên phải (760px)';
+      elBtnExpand.title = isWide ? 'Thu hẹp về 1 cột (430px)' : 'Mở rộng 2 cột: chi tiết & danh sách sang bên phải (790px)';
     }
   }
   try {
@@ -2616,7 +2623,7 @@
               </div>
             </div>
             <div class="mvnp-batch-row-sub">
-              <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:210px;" title="${esc((item.result && item.result.note) || item.fileNote || '')}">${subLeft}</span>
+              <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0;" title="${esc((item.result && item.result.note) || item.fileNote || '')}">${subLeft}</span>
               ${b.html}
             </div>
           </div>

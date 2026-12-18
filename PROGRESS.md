@@ -20,3 +20,6 @@
   - `content.js` & `auto-editor.js`: Dừng quét `setInterval` 750ms khi panel đang thu gọn; tối ưu `findVoucherDetailContainer` kiểm tra text trước khi gọi `isVisible` (`getComputedStyle`).
   - `content.js` & `batch-runner.js`: Lưu báo cáo batch sau mỗi ngày xong (`onProgressReport`) để F5 giữa chừng không mất kết quả; thêm nút **`❓ Vì sao lệch`** chẩn đoán nhanh nguyên nhân lệch.
   - `telemetry.js` & `xlsx-lite.js`: Lọc thêm ngày (`<date>`) & nhãn khách hàng (`<customer>`) trong `sanitizeText`; sửa trùng ngày trong Excel giữ dòng mới nhất (`itemsByDate`).
+- **v2.2.22 (2026-12-18):** Tối ưu giao diện 2 cột & sửa lỗi tràn nút:
+  - `styles.css` & `content.js`: Cho phép `#mvnp-btn-run-all` / `#mvnp-batch-btn-run` co/xuống dòng, giữ `#mvnp-btn-stop` / `#mvnp-batch-btn-stop` không tràn sang cột phải; rút gọn nhãn nút thành `⚡ Điền thử phiếu đầu (An toàn)` / `⚡ Sửa & Ghi sổ (N phiếu)`.
+  - `styles.css` & `content.js`: Sửa `.mvnp-log-box` → `.mvnp-log`, sửa lưới 2 cột tab `Theo danh sách` (`grid-template-rows: repeat(6, max-content) 1fr`), giảm lặp thông tin giữa thanh 📌 và hộp trạng thái, bỏ cắt dòng `max-width:210px` trên danh sách ngày, thu gọn `.mvnp-batch-date-input` (`70px`), chỉnh `calc(100vh - 190px)` cho `#mvnp-mid-section`.
