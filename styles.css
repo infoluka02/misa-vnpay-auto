@@ -1115,15 +1115,6 @@ tr.mvnp-hl-focus td {
   margin-top: 6px;
 }
 
-.mvnp-tel-box {
-  border-top: 1px dashed #cbd5e1;
-  padding-top: 6px;
-  margin-top: 4px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
 .mvnp-batch-live-bar {
   display: flex;
   justify-content: space-between;

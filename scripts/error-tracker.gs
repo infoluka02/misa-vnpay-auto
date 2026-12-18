@@ -103,7 +103,13 @@ function doPost(e) {
         ? payload.context
         : JSON.stringify(payload.context || {});
 
-    const statusText = payload.source === 'test_ping' ? 'TEST_OK' : 'NEW';
+    const rawStatus = String(payload.status || '').trim().toUpperCase();
+    const allowedStatuses = ['OK', 'WARN', 'ABORTED', 'NEW', 'TEST_OK'];
+    const statusText = allowedStatuses.includes(rawStatus)
+      ? rawStatus
+      : payload.source === 'test_ping'
+        ? 'TEST_OK'
+        : 'NEW';
 
     const row = [
       vnTime,

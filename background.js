@@ -15,31 +15,41 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   }
 
   (async () => {
-    try {
-      const resp = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify(msg.payload || {}),
-        redirect: 'follow',
-        cache: 'no-store'
-      });
-
-      const text = await resp.text();
-      let parsed = null;
+    const postOnce = async () => {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 15000);
       try {
-        parsed = JSON.parse(text);
-      } catch (_) {}
-
-      if (resp.ok && parsed && parsed.ok) {
-        sendResponse({ ok: true, row: parsed.row || null });
-      } else if (resp.ok) {
-        sendResponse({ ok: true, row: null, raw: text.slice(0, 120) });
-      } else {
-        sendResponse({
+        const resp = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify(msg.payload || {}),
+          redirect: 'follow',
+          cache: 'no-store',
+          signal: controller.signal
+        });
+        const text = await resp.text();
+        let parsed = null;
+        try {
+          parsed = JSON.parse(text);
+        } catch (_) {}
+        if (resp.ok && parsed && parsed.ok === true) {
+          return { ok: true, row: parsed.row || null };
+        }
+        return {
           ok: false,
           error: (parsed && parsed.error) || `HTTP ${resp.status}: ${text.slice(0, 120)}`
-        });
+        };
+      } finally {
+        clearTimeout(timer);
       }
+    };
+
+    try {
+      let res = await postOnce();
+      if (!res.ok) {
+        res = await postOnce();
+      }
+      sendResponse(res);
     } catch (err) {
       sendResponse({ ok: false, error: (err && err.message) || String(err) });
     }

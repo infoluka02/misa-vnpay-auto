@@ -23,3 +23,7 @@
 - **v2.2.22 (2026-12-18):** Tối ưu giao diện 2 cột & sửa lỗi tràn nút:
   - `styles.css` & `content.js`: Cho phép `#mvnp-btn-run-all` / `#mvnp-batch-btn-run` co/xuống dòng, giữ `#mvnp-btn-stop` / `#mvnp-batch-btn-stop` không tràn sang cột phải; rút gọn nhãn nút thành `⚡ Điền thử phiếu đầu (An toàn)` / `⚡ Sửa & Ghi sổ (N phiếu)`.
   - `styles.css` & `content.js`: Sửa `.mvnp-log-box` → `.mvnp-log`, sửa lưới 2 cột tab `Theo danh sách` (`grid-template-rows: repeat(6, max-content) 1fr`), giảm lặp thông tin giữa thanh 📌 và hộp trạng thái, bỏ cắt dòng `max-width:210px` trên danh sách ngày, thu gọn `.mvnp-batch-date-input` (`70px`), chỉnh `calc(100vh - 190px)` cho `#mvnp-mid-section`.
+- **v2.2.23 (2026-12-18):** Nâng cấp hệ thống tự động gửi log & ẩn UI cấu hình telemetry:
+  - `content.js` & `styles.css`: Ẩn hoàn toàn `mvnp-tel-box` khỏi `⚙ TK 1388`; tự động gửi `reportRun` (`single_done`, `batch_done`) sau mỗi lần chạy xong/dừng/khớp sẵn, và `reportError` khi đọc bảng hoặc giải thất bại.
+  - `telemetry.js`: Luôn bật telemetry (bỏ `enabled`), ưu tiên `getBuiltinUrl() || customUrl`; lọc thêm `HĐ <số>`, `CÔNG TY...`, `Khách hàng...`; xếp `recentLogs` trước DOM và tự cắt `< 3500` ký tự; thêm `reportRun()` (60/giờ, không dedup 60s).
+  - `background.js` & `scripts/error-tracker.gs`: Thêm timeout 15s + retry 1 lần, kiểm tra `parsed.ok === true`; `doPost` nhận trạng thái `OK` / `WARN` / `ABORTED` / `NEW` / `TEST_OK`.

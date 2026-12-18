@@ -15,18 +15,17 @@
   // Replaced automatically during GitHub Actions build if Secret ERROR_WEBHOOK_URL is set.
   const BUILTIN_WEBHOOK_URL = '__MVNP_ERROR_WEBHOOK_URL__';
   const STORAGE_KEYS = {
-    enabled: 'mvnp_telemetry_enabled',
     url: 'mvnp_telemetry_url',
     machineId: 'mvnp_machine_id'
   };
 
   const state = {
     loaded: false,
-    enabled: true,
     customUrl: '',
     machineId: '',
     recentFingerprints: new Map(), // fingerprint -> timestamp
-    sentTimestamps: []
+    sentTimestamps: [],
+    runTimestamps: []
   };
 
   function getBuiltinUrl() {
@@ -40,7 +39,7 @@
   }
 
   function getActiveUrl() {
-    return (state.customUrl || '').trim() || getBuiltinUrl();
+    return getBuiltinUrl() || (state.customUrl || '').trim();
   }
 
   function isValidAppsScriptUrl(url) {
@@ -67,9 +66,6 @@
 
   function loadConfig(cb) {
     const finish = (data) => {
-      if (data && typeof data[STORAGE_KEYS.enabled] === 'boolean') {
-        state.enabled = data[STORAGE_KEYS.enabled];
-      }
       if (data && typeof data[STORAGE_KEYS.url] === 'string') {
         state.customUrl = data[STORAGE_KEYS.url].trim();
       }
@@ -90,7 +86,7 @@
     try {
       if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
         chrome.storage.local.get(
-          [STORAGE_KEYS.enabled, STORAGE_KEYS.url, STORAGE_KEYS.machineId],
+          [STORAGE_KEYS.url, STORAGE_KEYS.machineId],
           finish
         );
         return;
@@ -100,16 +96,12 @@
   }
 
   function saveConfig(patch) {
-    if (patch && typeof patch.enabled === 'boolean') {
-      state.enabled = patch.enabled;
-    }
     if (patch && typeof patch.customUrl === 'string') {
       state.customUrl = patch.customUrl.trim();
     }
     try {
       if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
         chrome.storage.local.set({
-          [STORAGE_KEYS.enabled]: state.enabled,
           [STORAGE_KEYS.url]: state.customUrl
         });
       }
@@ -121,11 +113,10 @@
     const builtin = getBuiltinUrl();
     const activeUrl = getActiveUrl();
     return {
-      enabled: state.enabled,
       customUrl: state.customUrl,
       builtinConfigured: Boolean(builtin),
       activeUrl: activeUrl,
-      ready: state.enabled && isValidAppsScriptUrl(activeUrl),
+      ready: isValidAppsScriptUrl(activeUrl),
       machineId: state.machineId || 'PC-0000'
     };
   }
@@ -137,10 +128,15 @@
     let s = String(raw == null ? '' : raw);
     // Strip UUIDs
     s = s.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, '<uuid>');
-    // Strip Vietnamese voucher refs (PT08167, BH12345, XK6071, NVK...)
+    // Strip Vietnamese voucher refs & invoice numbers (HĐ 1234, PT08167, BH12345...)
+    s = s.replace(/\b(?:HĐ|HD)\s*\d{1,12}\b/gi, 'HĐ <num>');
     s = s.replace(/\b(?:PT|BH|XK|NK|PC|HD|HĐ)[A-Z0-9/_-]{3,16}\b/gi, '<ref>');
     // Strip standalone invoice numbers (5..12 digits)
     s = s.replace(/\b\d{5,12}\b/g, '<num>');
+    // Strip company names (CÔNG TY / CONG TY ...)
+    s = s.replace(/\b(?:CÔNG\s+TY|CONG\s+TY)\b[^|;\n"']{2,60}/gi, '<company>');
+    // Strip customer names with or without colon
+    s = s.replace(/((?:khách hàng|kh|người mua|đơn vị)\s*(?:[:=]\s*|\s+))[^|;\n"']{2,60}/gi, '$1<customer>');
     // Strip formatted VND money amounts (1.922.000, 48.182.749, 38.281,50)
     s = s.replace(/\b\d{1,3}(?:[.,]\d{3})+(?:[.,]\d{1,2})?\b/g, '<amt>');
     // Strip dates (DD/MM/YYYY, YYYY-MM-DD)
@@ -148,8 +144,6 @@
     s = s.replace(/\b\d{4}-\d{2}-\d{2}\b/g, '<date>');
     // Strip email addresses & tax codes
     s = s.replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '<email>');
-    // Strip customer label values if present
-    s = s.replace(/((?:khách hàng|kh|người mua|đơn vị)\s*[:=]\s*)[^|;\n]{2,60}/gi, '$1<customer>');
     s = s.replace(/\s+/g, ' ').trim();
     const limit = maxLen || 600;
     return s.length > limit ? s.slice(0, limit) + '…' : s;
@@ -240,9 +234,11 @@
    * Report an anonymized error event to Google Sheets (non-blocking, never throws).
    */
   async function reportError(source, step, errOrMsg, extraContext, options) {
+    if (!state.loaded) {
+      await new Promise((resolve) => loadConfig(resolve));
+    }
     const opts = options || {};
     const url = getActiveUrl();
-    if (!opts.force && !state.enabled) return { ok: false, skipped: 'disabled' };
     if (!isValidAppsScriptUrl(url)) return { ok: false, skipped: 'no_url' };
 
     const rawMsg =
@@ -282,29 +278,80 @@
       }
     }
 
+    // Put recentLogs & extraClean BEFORE domCtx so logs are never truncated by Apps Script 3500-char cap
+    let contextObj = Object.assign({}, extraClean, domCtx);
+    if (JSON.stringify(contextObj).length > 3400) {
+      contextObj = Object.assign({}, extraClean);
+      while (Array.isArray(contextObj.recentLogs) && contextObj.recentLogs.length > 3 && JSON.stringify(contextObj).length > 3400) {
+        contextObj.recentLogs = contextObj.recentLogs.slice(1);
+      }
+    }
+
     const payload = {
       version: 'v' + getVersion(),
       machineId: state.machineId || 'PC-0000',
       source: String(source || 'unknown').slice(0, 40),
       step: cleanStep,
       message: cleanMsg,
+      status: opts.status || 'NEW',
       misaPath: sanitizePath(typeof location !== 'undefined' ? location.pathname : ''),
       viewport:
         typeof window !== 'undefined' ? `${window.innerWidth || 0}x${window.innerHeight || 0}` : '',
-      context: Object.assign(domCtx, extraClean)
+      context: contextObj
+    };
+
+    return sendViaBackground(url, payload);
+  }
+
+  /**
+   * Report an anonymized run summary (OK / WARN / ABORTED) after completing a single day or batch.
+   * Sends only counts & flags (no DOM, no logs, no money amounts, no dates).
+   */
+  async function reportRun(source, status, summary) {
+    if (!state.loaded) {
+      await new Promise((resolve) => loadConfig(resolve));
+    }
+    const url = getActiveUrl();
+    if (!isValidAppsScriptUrl(url)) return { ok: false, skipped: 'no_url' };
+
+    const now = Date.now();
+    state.runTimestamps = state.runTimestamps.filter((ts) => now - ts < 3600 * 1000);
+    if (state.runTimestamps.length >= 60) return { ok: false, skipped: 'rate_limit' };
+    state.runTimestamps.push(now);
+
+    const cleanSummary = {};
+    let msg = '';
+    if (summary && typeof summary === 'object') {
+      if (typeof summary.message === 'string') msg = sanitizeText(summary.message, 240);
+      for (const k of Object.keys(summary)) {
+        if (k === 'message') continue;
+        const v = summary[k];
+        if (typeof v === 'number' || typeof v === 'boolean') {
+          cleanSummary[k] = v;
+        } else if (typeof v === 'string') {
+          cleanSummary[k] = sanitizeText(v, 80);
+        }
+      }
+    }
+
+    const payload = {
+      version: 'v' + getVersion(),
+      machineId: state.machineId || 'PC-0000',
+      source: String(source || 'run_summary').slice(0, 40),
+      step: String(status || 'OK').toUpperCase(),
+      message: msg || `${source} (${status})`,
+      status: String(status || 'OK').toUpperCase(),
+      misaPath: sanitizePath(typeof location !== 'undefined' ? location.pathname : ''),
+      viewport:
+        typeof window !== 'undefined' ? `${window.innerWidth || 0}x${window.innerHeight || 0}` : '',
+      context: cleanSummary
     };
 
     return sendViaBackground(url, payload);
   }
 
   async function sendTestPing() {
-    return reportError(
-      'test_ping',
-      'manual_test',
-      'Kiểm tra kết nối Tracking Google Sheets thành công!',
-      { note: 'Test ping từ bảng Cài đặt Extension' },
-      { force: true, includeDom: false }
-    );
+    return reportRun('test_ping', 'TEST_OK', { message: 'Kiểm tra kết nối Tracking Google Sheets thành công!' });
   }
 
   // Capture unexpected uncaught JS exceptions coming strictly from our own extension scripts
@@ -342,6 +389,7 @@
     isValidAppsScriptUrl,
     sanitizeText,
     reportError,
+    reportRun,
     sendTestPing
   };
 })(typeof window !== 'undefined' ? window : globalThis);
