@@ -30,3 +30,7 @@
 - **v2.2.24 (2026-12-18):** Vá 2 điểm từ re-check của Claude:
   - `telemetry.js`: `sanitizeText` lọc thêm `Số hóa đơn <num>`, `NVK...`, số điện thoại VN (`<phone>`), số tiền có hậu tố `đ`/`₫`/`VND` dưới 5 chữ số (`5000đ` → `<amt>đ`).
   - `background.js`: Bọc `try/catch` trong `postOnce()` để retry thực sự hoạt động cả khi `fetch` timeout hoặc mất mạng.
+- **v2.2.25 (2026-12-19):** Áp dụng 3 tối ưu an toàn & tốc độ từ Claude:
+  - `auto-editor.js` & `content.js`: Bắt `leftUnposted` ngay từ bước `ensureEditMode` (`Bỏ ghi` → `Sửa`) và hiển thị cảnh báo trực tiếp trên banner tab `1 ngày` khi lỗi/ESC.
+  - `auto-editor.js` & `batch-runner.js`: Ưu tiên xử lý phiếu `UNPAID_TO_PAID` trước để phát hiện sớm phiếu khóa `<Thu tiền>`; đổi trạng thái báo cáo thành `warn_after` nếu đã sửa một phần rồi mới lệch/không giải tiếp được.
+  - `misa-reader.js`: Cache phần tử `Tổng số` (`totalCountEl`) và lọc nhanh bằng `textContent` trước khi gọi `innerText` trong `readExpectedTotalCount()`.

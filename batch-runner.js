@@ -276,8 +276,8 @@
             beforeUnpaid,
             afterUnpaid: curUnpaid,
             finalDiff: curDiff,
-            status: 'skipped_tolerance',
-            statusLabel: 'Bỏ qua - Không giải được',
+            status: editedCount > 0 ? 'warn_after' : 'skipped_tolerance',
+            statusLabel: editedCount > 0 ? `Cảnh báo - Đã sửa ${editedCount} HĐ, chưa khớp` : 'Bỏ qua - Không giải được',
             editedCount,
             editedInvoices: editedSummaryParts.join('; '),
             note: (solveRes && solveRes.error) || 'Không có phương án hợp lệ.'
@@ -319,8 +319,8 @@
             beforeUnpaid,
             afterUnpaid: editedCount > 0 ? sumUnpaidFromVouchers(currentVouchers).total : beforeUnpaid,
             finalDiff: editedCount > 0 ? target - sumUnpaidFromVouchers(currentVouchers).total : initialDiff,
-            status: 'skipped_tolerance',
-            statusLabel: 'Bỏ qua - Lệch vượt ngưỡng',
+            status: editedCount > 0 ? 'warn_after' : 'skipped_tolerance',
+            statusLabel: editedCount > 0 ? `Cảnh báo - Đã sửa ${editedCount} HĐ, còn lệch` : 'Bỏ qua - Lệch vượt ngưỡng',
             editedCount,
             editedInvoices: editedSummaryParts.join('; '),
             note: `Tổ hợp gần nhất đạt ${fmt(sol.finalSum)} (lệch ${fmt(sol.diff)}đ > ngưỡng ${fmt(tolerance)}đ)${lockTxt}.`

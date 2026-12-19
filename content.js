@@ -1778,6 +1778,10 @@
         }
       });
 
+      const unpostedMsg = res.leftUnposted
+        ? `<br>⚠️ Phiếu <strong>${esc(res.leftUnpostedLabel)}</strong> đã Bỏ ghi nhưng CHƯA Ghi sổ lại. Hãy kiểm tra trên MISA.`
+        : '';
+
       if (res.ok) {
         if (opts.autoSave || (opts.fromResume && res.completedRefs.length > 0)) {
           setStatus(
@@ -1799,7 +1803,7 @@
           });
         }
       } else if (res.aborted) {
-        setStatus('warn', '🛑 Đã dừng khẩn cấp theo yêu cầu của bạn.');
+        setStatus('warn', `🛑 Đã dừng khẩn cấp theo yêu cầu của bạn.${unpostedMsg}`);
         if (telemetry && typeof telemetry.reportRun === 'function') {
           telemetry.reportRun('single_done', 'ABORTED', {
             completedCount: res.completedRefs ? res.completedRefs.length : 0,
@@ -1821,7 +1825,7 @@
         await lockVoucherAndFindAlternative(res.lockedVoucher, res.lockedVoucher.reason);
         return;
       } else {
-        setStatus('err', `❌ Dừng vì gặp lỗi: ${esc(res.error)}`);
+        setStatus('err', `❌ Dừng vì gặp lỗi: ${esc(res.error)}${unpostedMsg}`);
         if (telemetry && typeof telemetry.reportError === 'function') {
           telemetry.reportError('single_edit_error', opts.fromResume ? 'resume' : 'edit', res.error, {
             autoSave: Boolean(opts.autoSave),

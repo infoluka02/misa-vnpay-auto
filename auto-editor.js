@@ -1375,7 +1375,7 @@
    * - Then click "Sửa" -> auto-confirm E-invoice warning ("Có") -> wait until Edit mode ("Cất" enabled).
    * Returns { wasPosted: boolean }.
    */
-  async function ensureEditMode(detail, log) {
+  async function ensureEditMode(detail, log, track) {
     let wasPosted = false;
 
     // Step 0: If user manually clicked Bỏ ghi / Sửa and the MISA confirmation dialog is ALREADY sitting open, confirm it!
@@ -1383,6 +1383,7 @@
       const preRes = await handleKnownConfirmDialog(['unpost', 'edit'], 'tiếp tục chứng từ', log);
       if (preRes === 'CONFIRMED') {
         wasPosted = true;
+        if (track) track.wasPosted = true;
         await sleep(350);
       }
     }
@@ -1411,6 +1412,7 @@
         throw new Error('Nút "Bỏ ghi" đang bị khóa/vô hiệu hóa (kiểm tra kỳ kế toán đã khóa hay chưa).');
       }
       wasPosted = true;
+      if (track) track.wasPosted = true;
       log('Kiểm tra: Phiếu đang Đã ghi sổ → bấm "Bỏ ghi" trước khi sửa...');
       fireClick(unpostBtn);
 
@@ -2117,8 +2119,10 @@
 
     // 2. Check posting status (Đã ghi sổ -> Bỏ ghi trước; đã Bỏ ghi -> Sửa luôn; đang Sửa -> giữ nguyên)
     let editInfo;
+    const track = { wasPosted: false };
     try {
-      editInfo = await ensureEditMode(detail, log);
+      editInfo = await ensureEditMode(detail, log, track);
+      checkAbort();
     } catch (err) {
       if (err && err.code === 'VOUCHER_LOCKED') {
         err.voucherKey = voucherKey;
@@ -2131,10 +2135,17 @@
             await closeVoucherDetail(detail, log);
           }
         } catch (_) {}
+      } else if (err && track.wasPosted) {
+        const open = findVoucherDetailContainer();
+        const stillPosted = open && !isEditModeActive(open) && findButtonByText(open, ['bỏ ghi'], false);
+        if (!stillPosted) {
+          err.leftUnposted = true;
+          err.leftUnpostedLabel = displayLabel;
+          log(`⚠️ Cảnh báo: Phiếu ${displayLabel} đã Bỏ ghi nhưng chưa kịp Ghi sổ lại.`);
+        }
       }
       throw err;
     }
-    checkAbort();
 
     try {
       // 3. Switch payment status
@@ -2334,6 +2345,10 @@
         if (aIsOpen && !bIsOpen) return -1;
         if (!aIsOpen && bIsOpen) return 1;
       }
+      // Phiếu dễ bị khóa (đang Chưa thu tiền) làm trước để phát hiện sớm nếu có <Thu tiền>
+      const da = a.direction === 'UNPAID_TO_PAID' ? 0 : 1;
+      const db = b.direction === 'UNPAID_TO_PAID' ? 0 : 1;
+      if (da !== db) return da - db;
       const pa = (a.voucher && a.voucher.pageNumber) || 1;
       const pb = (b.voucher && b.voucher.pageNumber) || 1;
       if (pa !== pb) return pa - pb;

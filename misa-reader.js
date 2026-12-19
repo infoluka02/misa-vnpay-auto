@@ -196,22 +196,38 @@
     return best;
   }
 
+  let totalCountEl = null;
+
+  function parseTotalCount(el) {
+    // Lọc nhanh bằng textContent (không ép layout) trước khi đọc innerText
+    const raw = el.textContent || '';
+    if (raw.length > 200 || !/tổng\s*số/i.test(raw.normalize('NFC'))) return null;
+    const txt = normText(el.innerText || raw);
+    if (!txt || txt.length > 60) return null;
+    const m = txt.match(/tổng\s*số\s*[:：]?\s*(\d[\d.,]*)/i);
+    if (!m) return null;
+    const n = Number(m[1].replace(/[.,]/g, ''));
+    return Number.isFinite(n) && n >= 0 ? n : null;
+  }
+
   /**
    * Detect the footer "Tổng số: 29" on MISA list page.
    */
   function readExpectedTotalCount() {
+    if (totalCountEl && isVisible(totalCountEl)) {
+      const cached = parseTotalCount(totalCountEl);
+      if (cached !== null) return cached;
+    }
+    totalCountEl = null;
     const candidates = document.querySelectorAll(
       '.total-record, .ms-pagination, .paging, .grid-footer, .ms-grid-footer, footer, span, div'
     );
     for (const el of candidates) {
-      if (el.closest('#misa-vnp-panel')) continue;
-      if (el.children.length > 3) continue;
-      const txt = normText(el.innerText || el.textContent);
-      if (!txt || txt.length > 60) continue;
-      const m = txt.match(/tổng\s*số\s*[:：]?\s*(\d[\d.,]*)/i);
-      if (m) {
-        const n = Number(m[1].replace(/[.,]/g, ''));
-        if (Number.isFinite(n) && n >= 0) return n;
+      if (el.closest('#misa-vnp-panel') || el.children.length > 3) continue;
+      const n = parseTotalCount(el);
+      if (n !== null) {
+        totalCountEl = el;
+        return n;
       }
     }
     return null;
