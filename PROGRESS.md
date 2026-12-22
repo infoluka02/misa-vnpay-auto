@@ -34,3 +34,13 @@
   - `auto-editor.js` & `content.js`: Bắt `leftUnposted` ngay từ bước `ensureEditMode` (`Bỏ ghi` → `Sửa`) và hiển thị cảnh báo trực tiếp trên banner tab `1 ngày` khi lỗi/ESC.
   - `auto-editor.js` & `batch-runner.js`: Ưu tiên xử lý phiếu `UNPAID_TO_PAID` trước để phát hiện sớm phiếu khóa `<Thu tiền>`; đổi trạng thái báo cáo thành `warn_after` nếu đã sửa một phần rồi mới lệch/không giải tiếp được.
   - `misa-reader.js`: Cache phần tử `Tổng số` (`totalCountEl`) và lọc nhanh bằng `textContent` trước khi gọi `innerText` trong `readExpectedTotalCount()`.
+
+## 2026-12-22
+- Review gộp bằng **Claude Pro Local (`sonnet`, read-only)** + **Antigravity**, lập danh sách cải tiến P0/P1/P2.
+- Hoàn tất **Đợt 1 (P0)** (Antigravity thực thi vì Claude CLI qua MCP không có quyền Edit/Write tương tác):
+  - `misa-reader.js`: `getField()` duyệt theo đúng thứ tự ưu tiên `candidates`; `tryUseApiCapture()` đối chiếu chéo cả `refNo` và `amount` (≥90%, lệch ≤1đ) với DOM trước khi nhận dữ liệu API.
+  - `batch-runner.js`: `sumUnpaidFromVouchers()` đếm phiếu `partial`/`unknown` và chặn báo sai `ok_existing`/`ok_fixed`; chuyển `attachPartial()` ra ngoài vòng `while` và bọc lỗi bước verify sau sửa; kiểm tra lại `detectedDate`/`verifyRes.warning` sau sửa; gọi `onProgressReport()` cả khi `BATCH_ABORTED`/`USER_ABORTED`.
+  - `auto-editor.js`: Kiểm tra chéo tổng tiền (`Tổng tiền thanh toán` / `Tổng thanh toán`) sau khi mở phiếu trong `openVoucherByRefNo()`, lệch >1đ thì đóng an toàn.
+  - `telemetry.js`: Thêm opt-out `enabled` (`mvnp_telemetry_enabled`); bổ sung regex lọc MST (`<taxcode>`), ngày `-`/`.`/`YYYY/MM/DD`; sửa bug regex `(?:đ|₫|vnd)\b` → `(?:đ|₫|vnd)(?![A-Za-z0-9_])` (trước đó không khớp `đ`/`₫`); bỏ gửi `d.text` tự do của dialog MISA.
+  - `scripts/error-tracker.gs`: Bổ sung xác thực `TELEMETRY_TOKEN` tùy chọn qua Script Properties và rate limit 30 req / 5 phút / `machineId` qua `CacheService`.
+- Kiểm chứng: `node --check` 5 file JS PASS, `node test-solver.mjs` PASS, inline Node test `telemetry.sanitizeText` PASS.

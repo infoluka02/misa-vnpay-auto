@@ -85,6 +85,22 @@ function doPost(e) {
     }
 
     const payload = JSON.parse(rawBody);
+
+    // Optional shared token check: set Script Property TELEMETRY_TOKEN to enforce.
+    const expectedToken = PropertiesService.getScriptProperties().getProperty('TELEMETRY_TOKEN');
+    if (expectedToken && String(payload.token || '') !== expectedToken) {
+      return jsonResponse({ ok: false, error: 'Unauthorized' });
+    }
+
+    // Basic per-machine rate limit: max 30 requests per 5 minutes.
+    const machineKey = 'rl_' + safeCell(payload.machineId || 'anon', 30).replace(/[^A-Za-z0-9_-]/g, '');
+    const cache = CacheService.getScriptCache();
+    const currentCount = Number(cache.get(machineKey) || '0');
+    if (currentCount >= 30) {
+      return jsonResponse({ ok: false, error: 'Rate limit exceeded' });
+    }
+    cache.put(machineKey, String(currentCount + 1), 300);
+
     const sheet = getOrInitSheet();
 
     // Trim oldest rows if sheet grows past MAX_ROWS

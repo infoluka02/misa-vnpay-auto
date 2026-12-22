@@ -38,13 +38,22 @@
   function sumUnpaidFromVouchers(vouchers) {
     let total = 0;
     let validCount = 0;
+    let skippedCount = 0;
+    const skippedLabels = [];
     for (const v of vouchers || []) {
-      if (v && (v.statusType === 'unpaid' || v.statusType === 'paid') && Number.isFinite(v.amount) && v.amount > 0) {
+      if (!v || !Number.isFinite(v.amount) || v.amount <= 0) continue;
+      if (v.statusType === 'unpaid' || v.statusType === 'paid') {
         validCount++;
         if (v.isUnpaid) total += v.amount;
+      } else if (v.statusType === 'partial' || v.statusType === 'unknown') {
+        skippedCount++;
+        if (skippedLabels.length < 5) {
+          const lbl = reader && reader.getVoucherDisplayLabel ? reader.getVoucherDisplayLabel(v) : v.invNo || v.refNo || '?';
+          skippedLabels.push(`${lbl} (${v.statusType === 'partial' ? 'TT một phần' : 'Trạng thái lạ'})`);
+        }
       }
     }
-    return { total: Math.round(total * 100) / 100, validCount };
+    return { total: Math.round(total * 100) / 100, validCount, skippedCount, skippedLabels };
   }
 
   /**
@@ -172,8 +181,26 @@
       throw new Error(`Dữ liệu bảng MISA đang hiển thị ngày ${detectedDate}, không khớp ngày cần chạy ${dateKey}.`);
     }
 
-    const { total: beforeUnpaid, validCount } = sumUnpaidFromVouchers(vouchers);
+    const { total: beforeUnpaid, validCount, skippedCount, skippedLabels } = sumUnpaidFromVouchers(vouchers);
     const initialDiff = target - beforeUnpaid;
+    const skippedNote =
+      skippedCount > 0
+        ? `Có ${skippedCount} phiếu TT một phần/trạng thái lạ bị loại khỏi tổng (${skippedLabels.join(', ')}). `
+        : '';
+    if (skippedCount > 0) {
+      log(`⚠️ Ngày ${dateKey}: ${skippedNote.trim()}`);
+    }
+
+    const attachPartial = (errObj) => {
+      if (!errObj) return errObj;
+      errObj._partialReport = {
+        beforeUnpaid,
+        editedCount,
+        editedInvoices: editedSummaryParts.join('; '),
+        details: dayDetailRows.slice()
+      };
+      return errObj;
+    };
 
     // Empty day (e.g. 07/07/2026 with 0 vouchers on MISA)
     if (validCount === 0) {
@@ -213,6 +240,24 @@
 
     // 3. Pre-check: Already within tolerance before editing!
     if (Math.abs(initialDiff) <= tolerance) {
+      if (skippedCount > 0) {
+        log(`⚠️ Ngày ${dateKey}: Tổng tạm tính khớp nhưng có ${skippedCount} phiếu TT một phần/lạ → gắn cảnh báo để kiểm tra tay.`);
+        return {
+          summary: {
+            dateKey,
+            target,
+            beforeUnpaid,
+            afterUnpaid: beforeUnpaid,
+            finalDiff: initialDiff,
+            status: 'warn_after',
+            statusLabel: `Cảnh báo - Có ${skippedCount} phiếu TT một phần/lạ`,
+            editedCount: 0,
+            editedInvoices: '',
+            note: `${skippedNote}Không tự kết luận khớp sẵn.`.trim()
+          },
+          details: dayDetailRows
+        };
+      }
       log(`✅ Ngày ${dateKey}: Đã khớp sẵn! Chưa TT = ${fmt(beforeUnpaid)}, Mục tiêu = ${fmt(target)} (lệch ${fmt(initialDiff)}).`);
       const exactSolve = solver.solveReconciliation(vouchers, target, {
         maxChanges: 1,
@@ -369,17 +414,6 @@
         changeByKey.set(reader.getVoucherKey(ch.voucher), ch);
       }
 
-      const attachPartial = (errObj) => {
-        if (!errObj) return errObj;
-        errObj._partialReport = {
-          beforeUnpaid,
-          editedCount,
-          editedInvoices: editedSummaryParts.join('; '),
-          details: dayDetailRows.slice()
-        };
-        return errObj;
-      };
-
       let batchRes;
       try {
         batchRes = await editor.runBatch(
@@ -486,7 +520,7 @@
     if (onProgressDetail) onProgressDetail(`Check lại ngày ${dateKey}...`);
     const ensured = await ensureOnListViewSafe(log);
     if (!ensured) {
-      throw new Error('Đã sửa xong nhưng không đóng được màn hình chi tiết để check lại bảng.');
+      throw attachPartial(new Error('Đã sửa xong nhưng không đóng được màn hình chi tiết để check lại bảng.'));
     }
 
     const refreshed = await reader.refreshVoucherList(log);
@@ -497,12 +531,21 @@
 
     const verifyRes = await reader.readAllVouchers();
     if (!verifyRes.ok) {
-      throw new Error(`Không quét lại được bảng MISA để check sau sửa: ${verifyRes.error}`);
+      throw attachPartial(new Error(`Không quét lại được bảng MISA để check sau sửa: ${verifyRes.error}`));
     }
-
-    const { total: afterUnpaid } = sumUnpaidFromVouchers(verifyRes.vouchers || []);
+    const verifyVouchers = verifyRes.vouchers || [];
+    const verifyDate = reader.deriveDateKey ? reader.deriveDateKey(verifyVouchers) : null;
+    if (verifyVouchers.length > 0 && verifyDate && verifyDate !== dateKey) {
+      throw attachPartial(new Error(`Check lại sau sửa đọc nhầm ngày ${verifyDate} (cần ${dateKey}).`));
+    }
+    const verifyWarnTxt = verifyRes.warning ? `Cảnh báo đọc lại bảng: ${verifyRes.warning}. ` : '';
+    const { total: afterUnpaid, skippedCount: afterSkippedCount, skippedLabels: afterSkippedLabels } = sumUnpaidFromVouchers(verifyVouchers);
+    const afterSkippedTxt =
+      afterSkippedCount > 0
+        ? `Còn ${afterSkippedCount} phiếu TT một phần/lạ (${afterSkippedLabels.join(', ')}). `
+        : '';
     const finalDiff = target - afterUnpaid;
-    const isMatched = Math.abs(finalDiff) <= tolerance;
+    const isMatched = Math.abs(finalDiff) <= tolerance && !verifyRes.warning && afterSkippedCount === 0;
     const lockTxt = lockedNotes.length ? `Phiếu khóa đã loại: ${lockedNotes.join(', ')}. ` : '';
     const compTxt = lastSolve && lastSolve.usedComplement ? 'Dùng tối ưu đối ngẫu (>10 phiếu). ' : '';
 
@@ -528,7 +571,7 @@
     }
 
     log(
-      `⚠️ CHECK LẠI ${dateKey} CÒN LỆCH! Sau sửa: ${fmt(afterUnpaid)} vs Mục tiêu: ${fmt(target)} (lệch ${fmt(finalDiff)}đ).`
+      `⚠️ CHECK LẠI ${dateKey} CẦN KIỂM TRA! Sau sửa: ${fmt(afterUnpaid)} vs Mục tiêu: ${fmt(target)} (lệch ${fmt(finalDiff)}đ). ${verifyWarnTxt}${afterSkippedTxt}`.trim()
     );
     return {
       summary: {
@@ -538,10 +581,10 @@
         afterUnpaid,
         finalDiff,
         status: 'warn_after',
-        statusLabel: 'Cảnh báo - Lệch sau sửa',
+        statusLabel: afterSkippedCount > 0 ? 'Cảnh báo - Có phiếu TT một phần/lạ' : 'Cảnh báo - Lệch sau sửa',
         editedCount,
         editedInvoices: editedSummaryParts.join('; '),
-        note: `${lockTxt}Check lại sau sửa còn lệch ${fmt(finalDiff)}đ (ngưỡng ≤ ${fmt(tolerance)}đ).`.trim()
+        note: `${lockTxt}${verifyWarnTxt}${afterSkippedTxt}Check lại sau sửa còn lệch ${fmt(finalDiff)}đ (ngưỡng ≤ ${fmt(tolerance)}đ).`.trim()
       },
       details: dayDetailRows
     };
@@ -643,6 +686,7 @@
               note: `${unpostedNote}Người dùng bấm Dừng giữa chừng.`.trim()
             };
             summaryRows.push(abortSummary);
+            if (onProgressReport) onProgressReport(summaryRows.slice(), detailRows.slice());
             onDayUpdate(item.id, { status: 'pending', progressText: 'Đã dừng', result: abortSummary });
             log(`🛑 Đã dừng khẩn cấp ở ngày ${item.dateKey}.${unpostedNote ? ' ' + unpostedNote : ''}`);
             break;

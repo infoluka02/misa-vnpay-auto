@@ -15,12 +15,14 @@
   // Replaced automatically during GitHub Actions build if Secret ERROR_WEBHOOK_URL is set.
   const BUILTIN_WEBHOOK_URL = '__MVNP_ERROR_WEBHOOK_URL__';
   const STORAGE_KEYS = {
+    enabled: 'mvnp_telemetry_enabled',
     url: 'mvnp_telemetry_url',
     machineId: 'mvnp_machine_id'
   };
 
   const state = {
     loaded: false,
+    enabled: true,
     customUrl: '',
     machineId: '',
     recentFingerprints: new Map(), // fingerprint -> timestamp
@@ -66,6 +68,9 @@
 
   function loadConfig(cb) {
     const finish = (data) => {
+      if (data && typeof data[STORAGE_KEYS.enabled] === 'boolean') {
+        state.enabled = data[STORAGE_KEYS.enabled];
+      }
       if (data && typeof data[STORAGE_KEYS.url] === 'string') {
         state.customUrl = data[STORAGE_KEYS.url].trim();
       }
@@ -86,7 +91,7 @@
     try {
       if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
         chrome.storage.local.get(
-          [STORAGE_KEYS.url, STORAGE_KEYS.machineId],
+          [STORAGE_KEYS.enabled, STORAGE_KEYS.url, STORAGE_KEYS.machineId],
           finish
         );
         return;
@@ -96,12 +101,16 @@
   }
 
   function saveConfig(patch) {
+    if (patch && typeof patch.enabled === 'boolean') {
+      state.enabled = patch.enabled;
+    }
     if (patch && typeof patch.customUrl === 'string') {
       state.customUrl = patch.customUrl.trim();
     }
     try {
       if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
         chrome.storage.local.set({
+          [STORAGE_KEYS.enabled]: state.enabled,
           [STORAGE_KEYS.url]: state.customUrl
         });
       }
@@ -113,10 +122,11 @@
     const builtin = getBuiltinUrl();
     const activeUrl = getActiveUrl();
     return {
+      enabled: state.enabled,
       customUrl: state.customUrl,
       builtinConfigured: Boolean(builtin),
       activeUrl: activeUrl,
-      ready: isValidAppsScriptUrl(activeUrl),
+      ready: state.enabled && isValidAppsScriptUrl(activeUrl),
       machineId: state.machineId || 'PC-0000'
     };
   }
@@ -131,20 +141,21 @@
     // Strip Vietnamese voucher refs & invoice numbers (HĐ 1234, Số hóa đơn 1234, PT08167, NVK00012...)
     s = s.replace(/\b(?:HĐ|HD|Số\s+hóa\s+đơn|So\s+hoa\s+don)\s*\d{1,12}\b/gi, 'HĐ <num>');
     s = s.replace(/\b(?:PT|BH|XK|NK|PC|NVK|HD|HĐ)[A-Z0-9/_-]{3,16}\b/gi, '<ref>');
-    // Strip standalone invoice numbers (5..12 digits) & Vietnamese phone numbers
+    // Strip Vietnamese tax codes (10 digits or 10-3 branch), phone numbers, and standalone invoice numbers (5..12 digits)
+    s = s.replace(/\b\d{10}(?:-\d{3})?\b/g, '<taxcode>');
     s = s.replace(/\b0\d{2,3}[\s.-]?\d{3}[\s.-]?\d{3,4}\b/g, '<phone>');
     s = s.replace(/\b\d{5,12}\b/g, '<num>');
     // Strip company names (CÔNG TY / CONG TY ...)
     s = s.replace(/\b(?:CÔNG\s+TY|CONG\s+TY)\b[^|;\n"']{2,60}/gi, '<company>');
     // Strip customer names with or without colon
     s = s.replace(/((?:khách hàng|kh|người mua|đơn vị)\s*(?:[:=]\s*|\s+))[^|;\n"']{2,60}/gi, '$1<customer>');
-    // Strip formatted VND money amounts (1.922.000, 48.182.749, 38.281,50, 5000đ)
-    s = s.replace(/\b\d+(?:[.,]\d{3})*(?:[.,]\d{1,2})?\s*(?:đ|₫|vnd)\b/gi, '<amt>đ');
+    // Strip formatted VND money amounts (1.922.000, 48.182.749, 38.281,50, 5000đ, 50đ)
+    s = s.replace(/\b\d+(?:[.,]\d{3})*(?:[.,]\d{1,2})?\s*(?:đ|₫|vnd)(?![A-Za-z0-9_])/gi, '<amt>đ');
     s = s.replace(/\b\d{1,3}(?:[.,]\d{3})+(?:[.,]\d{1,2})?\b/g, '<amt>');
-    // Strip dates (DD/MM/YYYY, YYYY-MM-DD)
-    s = s.replace(/\b\d{1,2}\/\d{1,2}\/\d{2,4}\b/g, '<date>');
-    s = s.replace(/\b\d{4}-\d{2}-\d{2}\b/g, '<date>');
-    // Strip email addresses & tax codes
+    // Strip dates (DD/MM/YYYY, DD-MM-YYYY, DD.MM.YYYY, YYYY-MM-DD, YYYY/MM/DD)
+    s = s.replace(/\b\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}\b/g, '<date>');
+    s = s.replace(/\b\d{4}[/.-]\d{2}[/.-]\d{2}\b/g, '<date>');
+    // Strip email addresses
     s = s.replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '<email>');
     s = s.replace(/\s+/g, ' ').trim();
     const limit = maxLen || 600;
@@ -183,9 +194,10 @@
           };
         }
         if (snap.dialogs && snap.dialogs.length > 0) {
+          // Do not transmit free-form dialog text (may contain customer names/amounts without prefixes)
           ctx.dialogs = snap.dialogs.map((d) => ({
             cls: d.cls,
-            text: sanitizeText(d.text, 160)
+            hasText: Boolean(d.text)
           }));
         }
       }
@@ -240,6 +252,7 @@
       await new Promise((resolve) => loadConfig(resolve));
     }
     const opts = options || {};
+    if (!state.enabled && !opts.force) return { ok: false, skipped: 'disabled' };
     const url = getActiveUrl();
     if (!isValidAppsScriptUrl(url)) return { ok: false, skipped: 'no_url' };
 
@@ -313,6 +326,7 @@
     if (!state.loaded) {
       await new Promise((resolve) => loadConfig(resolve));
     }
+    if (!state.enabled) return { ok: false, skipped: 'disabled' };
     const url = getActiveUrl();
     if (!isValidAppsScriptUrl(url)) return { ok: false, skipped: 'no_url' };
 

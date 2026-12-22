@@ -1357,6 +1357,39 @@
         `Mở nhầm chứng từ (${gotLabel} thay vì ${label}) do bảng MISA vừa cuộn lại — đã đóng để tránh sửa nhầm.`
       );
     }
+
+    // Verify opened voucher total amount matches scanned snapshot when explicitly readable
+    const wantAmount = Number(targetVoucher && targetVoucher.amount);
+    if (Number.isFinite(wantAmount) && wantAmount > 0 && solver && typeof solver.parseMoneyVND === 'function') {
+      const readOpenedTotal = () => {
+        const candidates = Array.from(detail.querySelectorAll('div, span, td, p, label'));
+        for (const el of candidates) {
+          if (!el || !isVisible(el)) continue;
+          const t = norm(el.textContent || '');
+          if (t !== 'tổng tiền thanh toán' && t !== 'tổng thanh toán') continue;
+          const parent = el.parentElement;
+          const scopes = [el.nextElementSibling, parent, parent && parent.nextElementSibling, parent && parent.parentElement];
+          for (const sc of scopes) {
+            if (!sc || !isVisible(sc)) continue;
+            const raw = String(sc.textContent || '').replace(/tổng\s*(?:tiền\s*)?thanh\s*toán/gi, '').trim();
+            const m = raw.match(/\d{1,3}(?:[.,]\d{3})+(?:[.,]\d{1,2})?|\d{4,}/);
+            if (!m) continue;
+            const parsed = solver.parseMoneyVND(m[0]);
+            if (Number.isFinite(parsed) && parsed > 0) return parsed;
+          }
+        }
+        return null;
+      };
+      const gotAmount = readOpenedTotal();
+      if (gotAmount !== null && Math.abs(gotAmount - wantAmount) > 1) {
+        try {
+          await closeVoucherDetail(detail, log);
+        } catch (_) {}
+        throw new Error(
+          `Số tiền trên phiếu ${label} đã thay đổi (${solver.formatMoneyVND(gotAmount)} khác snapshot ${solver.formatMoneyVND(wantAmount)}) — đã đóng để tránh sửa lệch.`
+        );
+      }
+    }
     return detail;
   }
 

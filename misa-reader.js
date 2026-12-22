@@ -748,23 +748,37 @@
     const rawItems = lastApiCapture.items;
 
     const getField = (obj, candidates) => {
+      if (!obj || typeof obj !== 'object') return undefined;
+      const lowerMap = Object.create(null);
       for (const k of Object.keys(obj)) {
-        const lk = k.toLowerCase();
-        if (candidates.includes(lk)) return obj[k];
+        lowerMap[k.toLowerCase()] = obj[k];
+      }
+      for (let i = 0; i < candidates.length; i++) {
+        const key = candidates[i];
+        if (Object.prototype.hasOwnProperty.call(lowerMap, key)) {
+          return lowerMap[key];
+        }
       }
       return undefined;
     };
 
+    const domByRef = new Map();
+    for (const r of domRows) {
+      if (r && r.refNo && Number.isFinite(r.amount) && r.amount > 0) {
+        const k = r.refNo.toUpperCase();
+        if (!domByRef.has(k)) domByRef.set(k, r.amount);
+      }
+    }
+
     const parsed = [];
     let overlapCount = 0;
+    let amountMatchCount = 0;
 
     for (const item of rawItems) {
       const refNo = String(
         getField(item, ['refno', 'refno_finance', 'voucher_no', 'voucherno']) || ''
       ).trim();
       if (!refNo) continue;
-
-      if (sampleRefNos.has(refNo.toUpperCase())) overlapCount++;
 
       const amountRaw = getField(item, [
         'total_amount_oc',
@@ -777,6 +791,15 @@
         'totalamount'
       ]);
       const amount = solver.parseMoneyVND(amountRaw);
+
+      const refKeyUpper = refNo.toUpperCase();
+      if (sampleRefNos.has(refKeyUpper)) {
+        overlapCount++;
+        const domAmt = domByRef.get(refKeyUpper);
+        if (Number.isFinite(amount) && Number.isFinite(domAmt) && Math.abs(amount - domAmt) <= 1) {
+          amountMatchCount++;
+        }
+      }
 
       const statusTextRaw = getField(item, [
         'payment_status_name',
@@ -812,8 +835,9 @@
       });
     }
 
-    // Require strong overlap with visible DOM to guarantee it's the exact filtered dataset
-    if (overlapCount >= Math.min(3, domRows.length) && parsed.length > domRows.length) {
+    // Require strong overlap on BOTH refNo AND amount (>= 90%) to guarantee exact dataset & field mapping
+    const amountMatchRatio = overlapCount > 0 ? amountMatchCount / overlapCount : 0;
+    if (overlapCount >= Math.min(3, domRows.length) && amountMatchRatio >= 0.9 && parsed.length > domRows.length) {
       if (!expectedPageRows || parsed.length <= expectedPageRows + 5) {
         return parsed;
       }
