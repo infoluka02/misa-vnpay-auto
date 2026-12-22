@@ -10,6 +10,7 @@
   'use strict';
 
   const reader = root.MisaVnpReader;
+  const solver = root.MisaVnpSolver;
 
   let abortFlag = false;
   let running = false;

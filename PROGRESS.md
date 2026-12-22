@@ -60,3 +60,5 @@
   - `content.js`: Tách `#mvnp-batch-run-opts` (`Lệch ≤`, `Chỉ đối chiếu (không sửa)`, `Tự mở tab 1 ngày`) ra ngoài `#mvnp-batch-cfg` để luôn hiển thị kể cả khi khôi phục danh sách ngày đã lưu; đổi mặc định `#mvnp-batch-tol` từ `1000` → `0`. Xác nhận toàn bộ ~75 ID `#mvnp-*` trong `content.js` đều hợp lệ.
   - `styles.css` (Antigravity nghiệm thu bắt thêm): Cập nhật `grid-template-rows: repeat(6, max-content) 1fr` → `repeat(7, max-content) 1fr` ở `#misa-vnp-panel.mvnp-wide.mvnp-mode-batch #mvnp-batch-view` để khớp thêm dòng `#mvnp-batch-run-opts`.
   - Kiểm chứng: `node --check content.js`, `node test-solver.mjs`, `node test-telemetry.mjs` PASS.
+- **2026-12-22 (Sửa bug test thực tế trên MISA):**
+  - `auto-editor.js`: Khai báo thiếu `const solver = root.MisaVnpSolver;` gây `ReferenceError: solver is not defined` khi mở phiếu ở `openVoucherByRefNo()` (bắt được ngay khi user test sửa thật). Đã thêm dòng khai báo ở đầu file và kiểm tra lại.
