@@ -71,3 +71,8 @@
   - Xác nhận đọc trực tiếp 40 dòng `ErrorLogs` qua `doGet?action=recent` (`.env` bị chặn trong `.gitignore`), kiểm tra ẩn danh đạt 100%.
   - `auto-editor.js`: Phát hiện sớm trường hợp kỳ kế toán đã khóa sổ / không có quyền sửa (8s liên tục không loading + đã có header phiếu mà không thấy nút `Bỏ ghi / Sửa / Cất`) để báo lỗi rõ ràng thay vì chờ 30s.
   - Cập nhật `.gitignore` (`.env`, `.env.*`), `manifest.json` (`2.2.26`), `README.md`, `PROJECT_CONTEXT.md`, `WORKSPACE_MAP.md`, `MEMORY.md`, sync `workspace_index.db`, test toàn bộ và `git push origin main`.
+- **v2.2.27 (2026-12-22) — Tự gửi cấu trúc DOM rút gọn khi lỗi (`visibleButtons`, `tableHeaders`, `radioLabels`):**
+  - Xác nhận GitHub Actions `v2.2.26` (`#51029946959`) hoàn tất `success`.
+  - `telemetry.js`: Đính kèm `visibleButtons` (tối đa 20), `tableHeaders` (tối đa 3 bảng × 18 cột), `radioLabels` (tối đa 8) — tất cả qua `sanitizeText` — và nâng cấp cắt gọn dần dưới `3400` ký tự để giữ đồng thời cả `recentLogs` lẫn cấu trúc DOM khi MISA đổi nút/tên cột.
+  - `test-telemetry.mjs`: Thêm unit test xác nhận gửi đủ `visibleButtons`/`tableHeaders`/`radioLabels`, không lọt `dialogs[].text`, và tổng `ContextJSON <= 3400` ký tự.
+  - Bump `v2.2.27` (`manifest.json`, `README.md`, `PROJECT_CONTEXT.md`, `WORKSPACE_MAP.md`, `MEMORY.md`), sync `workspace_index.db`, test PASS và `git push origin main`.

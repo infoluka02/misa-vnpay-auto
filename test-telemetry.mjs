@@ -4,11 +4,39 @@ import vm from 'node:vm';
 
 const src = fs.readFileSync(new URL('./telemetry.js', import.meta.url), 'utf8');
 const store = {};
+let sentPayloads = [];
 const sandbox = {
   console,
   window: undefined,
   location: { pathname: '/app/SA/SAVoucher' },
+  MisaVnpEditor: {
+    captureFormStructure: () => ({
+      detailDetected: true,
+      detectedActions: { boGhi: false, sua: false, cat: true, closeDebug: { big: 'x'.repeat(200) } },
+      buttons: [
+        { text: 'Cất', cls: 'ms-btn primary extra1 extra2', disabled: false },
+        { text: 'Bỏ ghi', cls: 'ms-btn secondary', disabled: true }
+      ],
+      tables: [
+        { headers: ['Mã hàng', 'TK công nợ', 'Thành tiền', ''] }
+      ],
+      radios: [
+        { label: 'Chưa thu tiền', checked: true, disabled: false },
+        { label: 'Thu tiền ngay', checked: false, disabled: false }
+      ],
+      dialogs: [
+        { cls: 'ms-popup-warn', text: 'Khách hàng Nguyễn Văn A 1.500.000đ' }
+      ]
+    })
+  },
   chrome: {
+    runtime: {
+      getManifest: () => ({ version: '2.2.27' }),
+      sendMessage: (msg, cb) => {
+        sentPayloads.push(msg.payload);
+        cb({ ok: true, row: 1 });
+      }
+    },
     storage: {
       local: {
         get: (keys, cb) => {
@@ -61,7 +89,26 @@ assert.ok(!s('Khách hàng: Nguyễn Văn A').includes('Nguyễn'));
 assert.ok(!s('Khach hang: Nguyen Van A').includes('Nguyen'));
 assert.ok(!s('CÔNG TY TNHH ABC').includes('ABC'));
 
-// 6. Opt-out toggle
+// 6. DOM selector diagnostics (visibleButtons, tableHeaders, radioLabels) + dialog text redaction + 3400 cap
+tel.saveConfig({
+  enabled: true,
+  customUrl: 'https://script.google.com/macros/s/TEST_DEPLOYMENT_ID_123/exec'
+});
+const domErrRes = await tel.reportError('single_edit_error', 'edit', 'Không tìm thấy cột TK công nợ', {
+  recentLogs: Array.from({ length: 15 }, (_, i) => `[17:00:${String(i).padStart(2, '0')}] Log ${i} ` + 'a'.repeat(140))
+});
+assert.equal(domErrRes.ok, true);
+assert.equal(sentPayloads.length, 1);
+const sentCtx = sentPayloads[0].context;
+const serialized = JSON.stringify(sentCtx);
+assert.ok(serialized.length <= 3400, 'ContextJSON must stay <= 3400 chars, got ' + serialized.length);
+assert.ok(Array.isArray(sentCtx.visibleButtons) && sentCtx.visibleButtons.length === 2);
+assert.deepEqual(sentCtx.tableHeaders, [['Mã hàng', 'TK công nợ', 'Thành tiền']]);
+assert.ok(Array.isArray(sentCtx.radioLabels) && sentCtx.radioLabels.length === 2);
+assert.ok(!serialized.includes('Nguyễn Văn A'), 'Dialog text must never leak');
+assert.equal(sentCtx.dialogs[0].hasText, true);
+
+// 7. Opt-out toggle
 tel.saveConfig({ enabled: false });
 assert.equal(tel.getConfig().enabled, false);
 assert.equal(tel.getConfig().ready, false);

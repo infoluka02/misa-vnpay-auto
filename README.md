@@ -1,4 +1,4 @@
-# ⚡ MISA VNPay Auto — Chrome / Edge Extension (`v2.2.26`)
+# ⚡ MISA VNPay Auto — Chrome / Edge Extension (`v2.2.27`)
 
 Tự động đối chiếu tổng tiền VNPay cuối ngày trực tiếp trên **MISA AMIS Kế toán** (`https://actapp.misa.vn/app/SA/SAVoucher`) và hỗ trợ tự động sửa phiếu đúng quy trình:
 
@@ -63,7 +63,7 @@ Tự động đối chiếu tổng tiền VNPay cuối ngày trực tiếp trên
 
 ---
 
-## 3. Cải tiến an toàn & tính năng nâng cao (`v2.2.19` – `v2.2.26`)
+## 3. Cải tiến an toàn & tính năng nâng cao (`v2.2.19` – `v2.2.27`)
 
 ### 3.1. Kiểm tra an toàn P0 (`v2.2.19`) — chống sửa nhầm, chống mất dữ liệu
 - **Xác minh bộ lọc ngày & quét đủ dữ liệu trước khi sửa:** Khi tự mở `Bộ lọc`, tool kiểm tra đúng chip ngày hạch toán và đóng drawer trước khi đọc *(tránh đọc nhầm dữ liệu ngày cũ)*. Nếu dữ liệu đọc về thiếu/cảnh báo hoặc lệch ngày `deriveDateKey`, batch **chặn sửa ngay** thay vì sửa trên dữ liệu sai.
@@ -85,11 +85,11 @@ Tự động đối chiếu tổng tiền VNPay cuối ngày trực tiếp trên
 - **Tối ưu CPU khi thu gọn panel:** Dừng vòng quét `setInterval` 750ms khi panel đang thu gọn, và tối ưu `findVoucherDetailContainer` kiểm tra text trước khi gọi `isVisible` (`getComputedStyle`) — giảm tải CPU khi treo panel thu gọn suốt ngày.
 - **Lọc dữ liệu riêng tư kỹ hơn:** `sanitizeText` lọc thêm ngày (`<date>`) và nhãn khách hàng (`<customer>`) trước khi gửi log ẩn danh; khi đọc Excel trùng ngày thì giữ dòng mới nhất (`itemsByDate`) thay vì nhân đôi.
 
-### 3.4. Gói nâng cấp an toàn, log cục bộ & auto-debug (`v2.2.26`)
+### 3.4. Gói nâng cấp an toàn, log cục bộ & auto-debug (`v2.2.26` – `v2.2.27`)
 - **Đối chiếu chéo API/DOM & bảo vệ số tiền:** `misa-reader.js` chọn đúng thứ tự ưu tiên field tiền API và yêu cầu khớp ≥90% cả `refNo` lẫn `amount` với DOM; `auto-editor.js` đối chiếu lại tổng tiền khi mở chứng từ và phát hiện sớm phiếu thuộc kỳ đã khóa sổ / không có quyền sửa (~8s thay vì chờ 30s).
 - **Cảnh báo phiếu thanh toán một phần & bảo toàn báo cáo batch:** `batch-runner.js` đổi mặc định ngưỡng lệch về `0đ`, không tự kết luận khớp sẵn nếu có phiếu `Thanh toán một phần` / trạng thái lạ, bảo toàn báo cáo khi lỗi ở bước check lại hoặc khi dừng giữa chừng (`BATCH_ABORTED`).
 - **Luôn hiển thị `Lệch ≤ 0` & `Chỉ đối chiếu` trên tab `Theo danh sách`:** Tách cụm tùy chọn chạy ra ngoài khung cấu hình cột Excel (`#mvnp-batch-run-opts`) và cập nhật lưới 2 cột tương ứng.
-- **Lưu log cục bộ & bảo mật telemetry:** Tự lưu 250 dòng log gần nhất qua F5/Reload (`mvnp_log_history_v1`, kèm nút `Xóa log`); lọc thêm MST (`<taxcode>`), ngày `-`/`.`, `khach hang` không dấu, sửa regex tiền `đ`/`₫`, bỏ gửi text tự do dialog MISA; bổ sung `hash_sha256` trong `updates.xml` & `test-telemetry.mjs` trong CI; bổ sung endpoint `doGet?action=recent` có `READ_LOG_TOKEN` và rate limit trong `scripts/error-tracker.gs`.
+- **Lưu log cục bộ & tự gửi gợi ý DOM khi lỗi (`v2.2.27`):** Tự lưu 250 dòng log gần nhất qua F5/Reload (`mvnp_log_history_v1`, kèm nút `Xóa log`); khi có lỗi, `telemetry.js` tự đính kèm thêm cấu trúc UI rút gọn đã ẩn danh (`visibleButtons`, `tableHeaders`, `radioLabels`, tự co gọn dưới 3400 ký tự) để tự chẩn đoán khi MISA đổi nút/tên cột mà không cần user bấm `DOM`; bổ sung lọc MST (`<taxcode>`), ngày `-`/`.`, `khach hang` không dấu, sửa regex tiền `đ`/`₫`, bỏ gửi text tự do dialog MISA; thêm `hash_sha256` trong `updates.xml`, `test-telemetry.mjs` trong CI và endpoint `doGet?action=recent` có `READ_LOG_TOKEN` trong `scripts/error-tracker.gs`.
 
 ---
 

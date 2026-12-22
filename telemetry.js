@@ -205,6 +205,35 @@
             hasText: Boolean(d.text)
           }));
         }
+        if (Array.isArray(snap.buttons) && snap.buttons.length > 0) {
+          ctx.visibleButtons = snap.buttons.slice(0, 20).map((b) => {
+            const item = {
+              t: sanitizeText(b.text || b.title || '', 28),
+              c: String(b.cls || '').trim().split(/\s+/).slice(0, 3).join(' ').slice(0, 40)
+            };
+            if (b.disabled) item.d = 1;
+            return item;
+          });
+        }
+        if (Array.isArray(snap.tables) && snap.tables.length > 0) {
+          const hdrs = snap.tables
+            .slice(0, 3)
+            .map((t) =>
+              (Array.isArray(t.headers) ? t.headers : [])
+                .map((h) => sanitizeText(h, 24))
+                .filter(Boolean)
+                .slice(0, 18)
+            )
+            .filter((arr) => arr.length > 0);
+          if (hdrs.length > 0) ctx.tableHeaders = hdrs;
+        }
+        if (Array.isArray(snap.radios) && snap.radios.length > 0) {
+          ctx.radioLabels = snap.radios.slice(0, 8).map((r) => ({
+            l: sanitizeText(r.label || '', 30),
+            ck: Boolean(r.checked),
+            d: Boolean(r.disabled)
+          }));
+        }
       }
     } catch (_) {}
     return ctx;
@@ -298,8 +327,22 @@
       }
     }
 
-    // Put recentLogs & extraClean BEFORE domCtx so logs are never truncated by Apps Script 3500-char cap
+    // Put recentLogs & extraClean BEFORE domCtx and progressively trim so BOTH logs and DOM hints fit < 3400 chars
     let contextObj = Object.assign({}, extraClean, domCtx);
+    if (JSON.stringify(contextObj).length > 3400) {
+      const compactDom = Object.assign({}, domCtx);
+      if (compactDom.detectedActions && compactDom.detectedActions.closeDebug) {
+        compactDom.detectedActions = Object.assign({}, compactDom.detectedActions);
+        delete compactDom.detectedActions.closeDebug;
+      }
+      if (Array.isArray(compactDom.visibleButtons) && compactDom.visibleButtons.length > 12) {
+        compactDom.visibleButtons = compactDom.visibleButtons.slice(0, 12);
+      }
+      contextObj = Object.assign({}, extraClean, compactDom);
+      while (Array.isArray(contextObj.recentLogs) && contextObj.recentLogs.length > 6 && JSON.stringify(contextObj).length > 3400) {
+        contextObj.recentLogs = contextObj.recentLogs.slice(1);
+      }
+    }
     if (JSON.stringify(contextObj).length > 3400) {
       contextObj = Object.assign({}, extraClean);
       while (Array.isArray(contextObj.recentLogs) && contextObj.recentLogs.length > 3 && JSON.stringify(contextObj).length > 3400) {
