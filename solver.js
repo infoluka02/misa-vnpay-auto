@@ -503,13 +503,15 @@
         const pMaxKeep = Math.min(mp - 1, maxChanges);
         const compStart = nowMs();
         const compLimit = Math.min(1800, timeLimitMs);
+        let compCalls = 0;
         let compTimedOut = false;
         const keepCurr = new Array(mp).fill(false);
 
         const searchKeepPaid = (idx, curSum, remK) => {
           if (compTimedOut) return;
           if (foundExact && exactPicks.length >= maxSolutions) return;
-          if (nowMs() - compStart > compLimit) {
+          compCalls++;
+          if ((compCalls & 4095) === 0 && nowMs() - compStart > compLimit) {
             compTimedOut = true;
             return;
           }
@@ -517,16 +519,21 @@
           if (remK === 0) {
             const diff = Math.abs(keepPaidTargetScaled - curSum);
             if (diff === 0) {
-              if (!foundExact) {
-                foundExact = true;
-                bestDiff = 0;
-                exactPicks.length = 0;
+              const flips = makeFlipFromKeepPaid(keepCurr);
+              const sig = 'CP:' + keepCurr.map((b, j) => (b ? pAmts[j] : '')).filter(Boolean).join(',');
+              if (!exactSignatures.has(sig)) {
+                exactSignatures.add(sig);
+                if (!foundExact) {
+                  foundExact = true;
+                  bestDiff = 0;
+                  exactPicks.length = 0;
+                }
+                if (exactPicks.length < maxSolutions) {
+                  exactPicks.push(flips);
+                }
+                bestPick = exactPicks[0];
+                usedComplement = true;
               }
-              if (exactPicks.length < maxSolutions) {
-                exactPicks.push(makeFlipFromKeepPaid(keepCurr));
-              }
-              bestPick = exactPicks[0];
-              usedComplement = true;
             } else if (!foundExact && diff < bestDiff) {
               bestDiff = diff;
               bestPick = makeFlipFromKeepPaid(keepCurr);
@@ -724,6 +731,7 @@
       foundExact: foundExact,
       withinTolerance: bestDiff <= tolScaled,
       usedComplement: usedComplement,
+      usedHeuristic: usedHeuristic,
       timedOut: timedOut,
       validCount: allValid.length,
       lockedCount: lockedItems.length,

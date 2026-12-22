@@ -43,6 +43,7 @@ jobs:
           node --check recorder.js
           node --check content.js
           node test-solver.mjs
+          node test-telemetry.mjs
 
       - name: Build CRX3, ZIP, updates.xml & version.json
         env:

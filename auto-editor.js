@@ -2301,7 +2301,12 @@
         }
 
         // If MISA ignored the click (still in Edit mode, no dialog, no loading) -> wait 10s before retrying "Cất"
-        if (Date.now() - lastSaveClickAt > 10000 && saveAttempts < 3) {
+        if (
+          Date.now() - lastSaveClickAt > 10000 &&
+          saveAttempts < 3 &&
+          isEditModeActive(detail) &&
+          !isLoadingOverlayVisible()
+        ) {
           const retrySaveBtn =
             findButtonByText(detail, ['cất'], false) ||
             findButtonByText(detail, ['cất và đóng'], false);
@@ -2315,7 +2320,10 @@
         }
       }
 
-      await waitNoLoading(12000);
+      const saveSettled = await waitNoLoading(12000);
+      if (!saveSettled) {
+        log(`⚠️ MISA vẫn đang tải sau 12s chờ lưu ${refNo} — kiểm tra kỹ trạng thái trước khi đi tiếp.`);
+      }
       if (findMessageDialog()) {
         await handleKnownConfirmDialog(['save'], `sau khi Cất phiếu ${refNo}`, log);
       }

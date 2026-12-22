@@ -96,10 +96,15 @@
               if (!res || !res.ok) return;
               const ct = (res.headers && res.headers.get('content-type')) || '';
               if (!ct.includes('json')) return;
+              const cl = Number((res.headers && res.headers.get('content-length')) || 0);
+              if (cl > 15_000_000) return;
               return res
                 .clone()
-                .json()
-                .then((json) => emitIfVoucherList(reqUrl, json))
+                .text()
+                .then((txt) => {
+                  if (!txt || txt.length > 15_000_000) return;
+                  emitIfVoucherList(reqUrl, JSON.parse(txt));
+                })
                 .catch(() => {});
             })
             .catch(() => {});

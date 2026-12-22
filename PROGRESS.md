@@ -44,3 +44,14 @@
   - `telemetry.js`: Thêm opt-out `enabled` (`mvnp_telemetry_enabled`); bổ sung regex lọc MST (`<taxcode>`), ngày `-`/`.`/`YYYY/MM/DD`; sửa bug regex `(?:đ|₫|vnd)\b` → `(?:đ|₫|vnd)(?![A-Za-z0-9_])` (trước đó không khớp `đ`/`₫`); bỏ gửi `d.text` tự do của dialog MISA.
   - `scripts/error-tracker.gs`: Bổ sung xác thực `TELEMETRY_TOKEN` tùy chọn qua Script Properties và rate limit 30 req / 5 phút / `machineId` qua `CacheService`.
 - Kiểm chứng: `node --check` 5 file JS PASS, `node test-solver.mjs` PASS, inline Node test `telemetry.sanitizeText` PASS.
+- Hoàn tất **Đợt 2 & 3 (P1 + P2)** + sửa plugin `claude-pro-local`:
+  - `claude-pro-local/mcp/server.mjs`: Thêm `--permission-mode acceptEdits` khi `read_only: false` (cần reload Antigravity).
+  - `solver.js`: Throttle `nowMs()` & dedup `exactSignatures` trong `searchKeepPaid`; trả thêm cờ `usedHeuristic`.
+  - `batch-runner.js`: Đổi mặc định `tolerance` từ `1000` → `0`; cảnh báo `readRes.warning` cả trong chế độ `checkOnly`.
+  - `auto-editor.js`: Guard `isEditModeActive && !isLoadingOverlayVisible` trước khi retry bấm `Cất`; check return value của `waitNoLoading(12000)`.
+  - `page-hook.js`: Thêm giới hạn kích thước 15MB cho nhánh `fetch`.
+  - `background.js`: Kiểm tra `sender.id === chrome.runtime.id`; chỉ retry 1 lần với lỗi mạng/timeout/429/5xx kèm backoff `800ms`.
+  - `telemetry.js`: `generateMachineId()` dùng `crypto.randomUUID()` rút gọn; lọc thêm `khach hang`/`nguoi mua`/`don vi` không dấu.
+  - `scripts/build-release.mjs`: Thêm `hash_sha256` vào `updates.xml` và `zipSha256`/`crxSha256` vào `version.json`.
+  - Thêm `test-telemetry.mjs`, gắn vào `.github/workflows/deploy-pages.yml`, đồng bộ `v2.2.25` trong `WORKSPACE_MAP.md` và `PROJECT_CONTEXT.md`.
+- Kiểm chứng: `node --check` toàn bộ file sửa PASS, `node test-solver.mjs` PASS, `node test-telemetry.mjs` PASS.

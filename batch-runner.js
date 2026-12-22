@@ -173,8 +173,11 @@
     }
 
     const vouchers = readRes.vouchers || [];
-    if (readRes.warning && !checkOnly) {
-      throw new Error(`Dừng sửa ngày ${dateKey} vì đọc bảng MISA chưa đủ dữ liệu: ${readRes.warning}`);
+    if (readRes.warning) {
+      if (!checkOnly) {
+        throw new Error(`Dừng sửa ngày ${dateKey} vì đọc bảng MISA chưa đủ dữ liệu: ${readRes.warning}`);
+      }
+      log(`⚠️ [Chỉ đối chiếu] Ngày ${dateKey}: ${readRes.warning}`);
     }
     const detectedDate = reader.deriveDateKey ? reader.deriveDateKey(vouchers) : null;
     if (vouchers.length > 0 && detectedDate && detectedDate !== dateKey) {
@@ -603,7 +606,7 @@
 
     const opts = Object.assign(
       {
-        tolerance: 1000,
+        tolerance: 0,
         maxChanges: 10,
         debtAccount: '1388',
         checkOnly: false

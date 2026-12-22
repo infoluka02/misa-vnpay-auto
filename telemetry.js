@@ -58,9 +58,14 @@
   }
 
   function generateMachineId() {
+    try {
+      if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+        return 'PC-' + crypto.randomUUID().replace(/-/g, '').slice(0, 8).toUpperCase();
+      }
+    } catch (_) {}
     const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
     let code = 'PC-';
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 6; i++) {
       code += chars[Math.floor(Math.random() * chars.length)];
     }
     return code;
@@ -147,8 +152,8 @@
     s = s.replace(/\b\d{5,12}\b/g, '<num>');
     // Strip company names (CÔNG TY / CONG TY ...)
     s = s.replace(/\b(?:CÔNG\s+TY|CONG\s+TY)\b[^|;\n"']{2,60}/gi, '<company>');
-    // Strip customer names with or without colon
-    s = s.replace(/((?:khách hàng|kh|người mua|đơn vị)\s*(?:[:=]\s*|\s+))[^|;\n"']{2,60}/gi, '$1<customer>');
+    // Strip customer names with or without colon / Vietnamese diacritics
+    s = s.replace(/((?:khách hàng|khach hang|kh|người mua|nguoi mua|đơn vị|don vi)\s*(?:[:=]\s*|\s+))[^|;\n"']{2,60}/gi, '$1<customer>');
     // Strip formatted VND money amounts (1.922.000, 48.182.749, 38.281,50, 5000đ, 50đ)
     s = s.replace(/\b\d+(?:[.,]\d{3})*(?:[.,]\d{1,2})?\s*(?:đ|₫|vnd)(?![A-Za-z0-9_])/gi, '<amt>đ');
     s = s.replace(/\b\d{1,3}(?:[.,]\d{3})+(?:[.,]\d{1,2})?\b/g, '<amt>');

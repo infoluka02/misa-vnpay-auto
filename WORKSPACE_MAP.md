@@ -1,6 +1,6 @@
 # WORKSPACE MAP - misa-vnpay-auto
 
-- `manifest.json` — Cấu hình Chrome MV3 Extension (`v2.2.0`, `https://actapp.misa.vn/*`).
+- `manifest.json` — Cấu hình Chrome MV3 Extension (`v2.2.25`, `https://actapp.misa.vn/*`).
 - `content.js` & `styles.css` — UI nổi 3 vùng, lưu lịch sử theo ngày (`chrome.storage.local`), hỗ trợ người mù màu.
 - `solver.js` — Thuật toán đối chiếu nhánh cận + đối ngẫu + `excludedRefs` + đa nghiệm.
 - `misa-reader.js` & `page-hook.js` — Đọc đa trang, bảng cuộn ảo MISA & hook `fetch`/`XHR` ở `MAIN` world.
@@ -10,4 +10,5 @@
 - `scripts/error-tracker.gs` — Google Apps Script nhận log lỗi ẩn danh về Google Sheet.
 - `scripts/db-index.mjs` — Công cụ index toàn bộ workspace vào `workspace_index.db` (`DELETE` mode).
 - `test-solver.mjs` — 13 unit tests cho `solver.js`.
+- `test-telemetry.mjs` — Unit tests cho `telemetry.js` (`sanitizeText`, opt-out).
 - `PROJECT_CONTEXT.md`, `README.md`, `AGENTS.md`, `MEMORY.md`, `PROGRESS.md`, `WORKFLOW.md`, `update.bat` — Tài liệu vận hành & cập nhật.

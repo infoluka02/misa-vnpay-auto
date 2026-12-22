@@ -262,12 +262,15 @@ function main() {
   const zipUrl = `${BASE_URL}/misa-vnpay-auto.zip`;
   const updatesXmlUrl = `${BASE_URL}/updates.xml`;
 
+  const crxSha256 = crypto.createHash('sha256').update(crxBuffer).digest('hex');
+  const zipSha256 = crypto.createHash('sha256').update(zipBuffer).digest('hex');
+
   // 1. updates.xml (Chrome & Edge auto-update protocol)
   const updatesXml = [
     `<?xml version='1.0' encoding='UTF-8'?>`,
     `<gupdate xmlns='http://www.google.com/update2/response' protocol='2.0'>`,
     `  <app appid='${extensionId}' status='ok'>`,
-    `    <updatecheck codebase='${crxUrl}' version='${version}' />`,
+    `    <updatecheck codebase='${crxUrl}' version='${version}' hash_sha256='${crxSha256}' />`,
     `  </app>`,
     `</gupdate>`,
     ''
@@ -282,7 +285,9 @@ function main() {
     releasedAt,
     pageUrl: `${BASE_URL}/`,
     zipUrl,
+    zipSha256,
     crxUrl,
+    crxSha256,
     updatesXmlUrl
   };
   fs.writeFileSync(path.join(DIST, 'version.json'), JSON.stringify(versionMeta, null, 2) + '\n', 'utf8');
