@@ -55,3 +55,8 @@
   - `scripts/build-release.mjs`: Thêm `hash_sha256` vào `updates.xml` và `zipSha256`/`crxSha256` vào `version.json`.
   - Thêm `test-telemetry.mjs`, gắn vào `.github/workflows/deploy-pages.yml`, đồng bộ `v2.2.25` trong `WORKSPACE_MAP.md` và `PROJECT_CONTEXT.md`.
 - Kiểm chứng: `node --check` toàn bộ file sửa PASS, `node test-solver.mjs` PASS, `node test-telemetry.mjs` PASS.
+- **2026-12-22 (Kiểm tra toàn cục UI tab `Theo danh sách`):**
+  - Gọi **Claude Pro Local (`sonnet`, `acceptEdits`)** — chạy sửa file trực tiếp thành công (32s).
+  - `content.js`: Tách `#mvnp-batch-run-opts` (`Lệch ≤`, `Chỉ đối chiếu (không sửa)`, `Tự mở tab 1 ngày`) ra ngoài `#mvnp-batch-cfg` để luôn hiển thị kể cả khi khôi phục danh sách ngày đã lưu; đổi mặc định `#mvnp-batch-tol` từ `1000` → `0`. Xác nhận toàn bộ ~75 ID `#mvnp-*` trong `content.js` đều hợp lệ.
+  - `styles.css` (Antigravity nghiệm thu bắt thêm): Cập nhật `grid-template-rows: repeat(6, max-content) 1fr` → `repeat(7, max-content) 1fr` ở `#misa-vnp-panel.mvnp-wide.mvnp-mode-batch #mvnp-batch-view` để khớp thêm dòng `#mvnp-batch-run-opts`.
+  - Kiểm chứng: `node --check content.js`, `node test-solver.mjs`, `node test-telemetry.mjs` PASS.

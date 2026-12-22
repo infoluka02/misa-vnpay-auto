@@ -245,10 +245,13 @@
             </select>
           </div>
         </div>
-        <div class="mvnp-row" style="justify-content:space-between;flex-wrap:wrap;gap:6px;margin-top:2px;">
+      </div>
+
+      <div id="mvnp-batch-run-opts" class="mvnp-batch-cfg">
+        <div class="mvnp-row" style="justify-content:space-between;flex-wrap:wrap;gap:6px;">
           <label style="display:flex;align-items:center;gap:4px;font-weight:600;color:#334155;">
             Lệch ≤
-            <input id="mvnp-batch-tol" class="mvnp-input-small" type="number" min="0" step="100" value="1000" style="width:72px;" />
+            <input id="mvnp-batch-tol" class="mvnp-input-small" type="number" min="0" step="100" value="0" style="width:72px;" />
             đ
           </label>
           <label class="mvnp-checkbox-row" style="font-size:11px;">
@@ -256,7 +259,7 @@
             <span>Chỉ đối chiếu (không sửa)</span>
           </label>
         </div>
-        <label class="mvnp-checkbox-row" style="font-size:11px;margin-top:2px;">
+        <label class="mvnp-checkbox-row" style="font-size:11px;">
           <input id="mvnp-batch-auto-view" type="checkbox" checked />
           <span>👁 Tự mở tab <strong>1 ngày</strong> để xem &amp; theo dõi thao tác trực tiếp</span>
         </label>
