@@ -16,5 +16,7 @@ build/
 node_modules/
 *.log
 
-# Local AI workspace index
+# Local secrets & AI workspace index
+.env
+.env.*
 workspace_index.db*

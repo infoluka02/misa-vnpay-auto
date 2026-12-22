@@ -1422,16 +1422,40 @@
       }
     }
 
-    // Wait for footer action buttons to hydrate (MISA can take 15-25s under heavy load)
+    // Wait for footer action buttons to hydrate (MISA can take 15-25s under heavy load).
+    // If voucher header is already loaded with zero loading overlay continuously for 8s and no action button appears,
+    // fail early with a clear locked-period / missing-permission message instead of waiting 30s.
+    let noLoadingWithHeaderSince = 0;
+    let lockedOrNoPerm = false;
     const readyAction = await waitFor(
-      () =>
-        isEditModeActive(detail) ||
-        findButtonByText(detail, ['bỏ ghi', 'ghi sổ', 'sửa'], false, ['sửa nhanh']),
+      () => {
+        const btn =
+          isEditModeActive(detail) ||
+          findButtonByText(detail, ['bỏ ghi', 'ghi sổ', 'sửa'], false, ['sửa nhanh']);
+        if (btn) return btn;
+        if (!isLoadingOverlayVisible() && Boolean(getCurrentlyOpenRefNo())) {
+          if (!noLoadingWithHeaderSince) noLoadingWithHeaderSince = Date.now();
+          if (Date.now() - noLoadingWithHeaderSince >= 8000) {
+            lockedOrNoPerm = true;
+            return '__LOCKED_OR_NO_PERM__';
+          }
+        } else {
+          noLoadingWithHeaderSince = 0;
+        }
+        return false;
+      },
       30000,
       180
     );
-    if (!readyAction) {
-      throw new Error('MISA tải chi tiết chứng từ quá chậm (>30s), chưa thấy nút Bỏ ghi / Sửa / Cất.');
+    if (!readyAction || lockedOrNoPerm) {
+      if (lockedOrNoPerm) {
+        throw new Error(
+          'Không thấy nút Bỏ ghi / Sửa / Cất trên chứng từ (có thể kỳ kế toán đã khóa sổ hoặc tài khoản không có quyền sửa).'
+        );
+      }
+      throw new Error(
+        'MISA tải chi tiết chứng từ quá chậm (>30s) hoặc kỳ đã khóa sổ, chưa thấy nút Bỏ ghi / Sửa / Cất.'
+      );
     }
 
     if (isEditModeActive(detail)) {

@@ -1,7 +1,7 @@
 # Project Context — MISA VNPay Auto Reconcile (Chrome Extension)
 
 > **Origin conversation:** [Tự Động Hóa Đối Chiếu Misa](conversation://e0edfa95-5edd-445b-9ca5-9b605e9bed81)
-> **Current version:** `v2.2.25`
+> **Current version:** `v2.2.26`
 > **Repository:** https://github.com/infoluka02/misa-vnpay-auto
 > **Update Server (GitHub Pages):** https://infoluka02.github.io/misa-vnpay-auto/
 

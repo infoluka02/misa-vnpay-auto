@@ -67,3 +67,7 @@
   - `telemetry.js`: Ghi `console.warn` khi `reportError`/`reportRun` gửi thất bại để dễ debug trên Console.
 - **2026-12-22 (Endpoint đọc log JSON an toàn cho auto-debug):**
   - `scripts/error-tracker.gs`: Bổ sung `doGet?action=recent&limit=20&token=<READ_LOG_TOKEN>` trả JSON các dòng cuối `ErrorLogs` (tách riêng `READ_LOG_TOKEN` khỏi `TELEMETRY_TOKEN` của `doPost` để không làm gián đoạn extension đang gửi log).
+- **v2.2.26 (2026-12-22) — Phát hành tổng hợp P0/P1/P2 + khóa sổ + auto-debug:**
+  - Xác nhận đọc trực tiếp 40 dòng `ErrorLogs` qua `doGet?action=recent` (`.env` bị chặn trong `.gitignore`), kiểm tra ẩn danh đạt 100%.
+  - `auto-editor.js`: Phát hiện sớm trường hợp kỳ kế toán đã khóa sổ / không có quyền sửa (8s liên tục không loading + đã có header phiếu mà không thấy nút `Bỏ ghi / Sửa / Cất`) để báo lỗi rõ ràng thay vì chờ 30s.
+  - Cập nhật `.gitignore` (`.env`, `.env.*`), `manifest.json` (`2.2.26`), `README.md`, `PROJECT_CONTEXT.md`, `WORKSPACE_MAP.md`, `MEMORY.md`, sync `workspace_index.db`, test toàn bộ và `git push origin main`.

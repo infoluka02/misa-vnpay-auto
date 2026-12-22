@@ -1,4 +1,4 @@
-# ⚡ MISA VNPay Auto — Chrome / Edge Extension (`v2.2.25`)
+# ⚡ MISA VNPay Auto — Chrome / Edge Extension (`v2.2.26`)
 
 Tự động đối chiếu tổng tiền VNPay cuối ngày trực tiếp trên **MISA AMIS Kế toán** (`https://actapp.misa.vn/app/SA/SAVoucher`) và hỗ trợ tự động sửa phiếu đúng quy trình:
 
@@ -56,14 +56,14 @@ Tự động đối chiếu tổng tiền VNPay cuối ngày trực tiếp trên
 7. **Chạy tự động theo danh sách nhiều ngày (Tab `📋 Theo danh sách` — mới ở `v2.0`–`v2.2`):**
    - Chuyển sang tab **`📋 Theo danh sách`**, bấm **`📂 Tải Excel (.xlsx / .csv)`** *(hoặc **`📋 Dán bảng`** trực tiếp từ Excel)*: hỗ trợ cả file Excel gốc đầy đủ cột (tự nhận cột `Ngày`, cột `Tổng VNP và các sàn trả về`, tự bỏ chọn các dòng đã ghi `ok`) lẫn file gọn 2 cột (`Ngày`, `Mục tiêu`).
    - **Chọn ngày hàng loạt cực nhanh:** Dùng dropdown **`Tháng...`** (chọn nhanh cả tháng), nhập khoảng **`Từ DD/MM → Đến DD/MM`** rồi bấm **`✓ Chọn`** (có ô tick **`Trừ "ok"`**), hoặc giữ **`Shift + Click`** trên checkbox để chọn liền một đoạn.
-   - Cấu hình **ngưỡng lệch chấp nhận** (mặc định `≤ 5.000đ` / `1.000đ`) và chọn chế độ **Tự động sửa & Check lại** *(hoặc **Chỉ đối chiếu không sửa**)* → bấm **`⚡ Chạy tự động & check lại`**.
+   - Cấu hình **ngưỡng lệch chấp nhận** (mặc định `0đ`, luôn hiển thị ở tab `Theo danh sách` kể cả khi khôi phục danh sách đã lưu) và chọn chế độ **Tự động sửa & Check lại** *(hoặc **Chỉ đối chiếu không sửa**)* → bấm **`⚡ Chạy tự động & check lại`**.
    - Với mỗi ngày đã chọn, bot tự mở **`Bộ lọc`** MISA (`Trạng thái thanh toán = Tất cả`, `Từ ngày = Đến ngày`), quét toàn bộ hóa đơn, **tự bật công tắc `Hiển thị tài khoản`** khi cần sửa `1388`, **đồng bộ trực tiếp toàn bộ thẻ hóa đơn & tiến độ sang tab `⚡ 1 ngày`** *(có nút bật/tắt `👁 Tự mở tab 1 ngày` và nút `👁` trên từng dòng ngày để bạn vừa xem trực tiếp thao tác, vừa bấm **`🛑 Dừng`** can thiệp thêm/bớt/khóa phiếu ngay trên ngày đó nếu cần)*, tự sửa & ghi sổ, tự bấm **Làm mới (`↻`)** check lại tổng `Chưa TT` thực tế rồi chuyển sang ngày kế tiếp.
    - **Tự lưu tiến độ & tự bỏ tick ngày đã xong (`v2.2.15`–`v2.2.18`):** Toàn bộ danh sách Excel đã nạp, lựa chọn tick/bỏ tick, trạng thái chạy và báo cáo đều **tự động lưu lại** (F5 web hay Reload extension không bị mất). Những ngày đã chạy **Khớp** *(kể cả làm xong ở tab `⚡ 1 ngày`)* sẽ tự động cập nhật sang và **bỏ tick** để lần sau không chạy lại; chỉ xóa dữ liệu danh sách khi bạn bấm nút **`🗑 Xóa`** (có xác nhận). Các bản `v2.2.17`–`v2.2.18` sửa lỗi `dateKey is not defined` khi lưu/vẽ kết quả, tăng timeout tải chứng từ MISA lên 30s và ẩn ô nhập link tracking khi đã gắn sẵn webhook mặc định.
    - Cuối phiên tự động tải về file **Báo cáo Excel (`.xlsx`)** gồm 2 sheet: `BaoCao_TongHop` *(Ngày, Mục tiêu, Chưa TT trước/sau sửa, Lệch cuối, Kết quả tô màu, Số HĐ & DS Số hóa đơn đã sửa, Ghi chú lỗi)* và `ChiTiet_HoaDon`.
 
 ---
 
-## 3. Cải tiến an toàn & tính năng nâng cao (`v2.2.19` – `v2.2.21`)
+## 3. Cải tiến an toàn & tính năng nâng cao (`v2.2.19` – `v2.2.26`)
 
 ### 3.1. Kiểm tra an toàn P0 (`v2.2.19`) — chống sửa nhầm, chống mất dữ liệu
 - **Xác minh bộ lọc ngày & quét đủ dữ liệu trước khi sửa:** Khi tự mở `Bộ lọc`, tool kiểm tra đúng chip ngày hạch toán và đóng drawer trước khi đọc *(tránh đọc nhầm dữ liệu ngày cũ)*. Nếu dữ liệu đọc về thiếu/cảnh báo hoặc lệch ngày `deriveDateKey`, batch **chặn sửa ngay** thay vì sửa trên dữ liệu sai.
@@ -85,6 +85,12 @@ Tự động đối chiếu tổng tiền VNPay cuối ngày trực tiếp trên
 - **Tối ưu CPU khi thu gọn panel:** Dừng vòng quét `setInterval` 750ms khi panel đang thu gọn, và tối ưu `findVoucherDetailContainer` kiểm tra text trước khi gọi `isVisible` (`getComputedStyle`) — giảm tải CPU khi treo panel thu gọn suốt ngày.
 - **Lọc dữ liệu riêng tư kỹ hơn:** `sanitizeText` lọc thêm ngày (`<date>`) và nhãn khách hàng (`<customer>`) trước khi gửi log ẩn danh; khi đọc Excel trùng ngày thì giữ dòng mới nhất (`itemsByDate`) thay vì nhân đôi.
 
+### 3.4. Gói nâng cấp an toàn, log cục bộ & auto-debug (`v2.2.26`)
+- **Đối chiếu chéo API/DOM & bảo vệ số tiền:** `misa-reader.js` chọn đúng thứ tự ưu tiên field tiền API và yêu cầu khớp ≥90% cả `refNo` lẫn `amount` với DOM; `auto-editor.js` đối chiếu lại tổng tiền khi mở chứng từ và phát hiện sớm phiếu thuộc kỳ đã khóa sổ / không có quyền sửa (~8s thay vì chờ 30s).
+- **Cảnh báo phiếu thanh toán một phần & bảo toàn báo cáo batch:** `batch-runner.js` đổi mặc định ngưỡng lệch về `0đ`, không tự kết luận khớp sẵn nếu có phiếu `Thanh toán một phần` / trạng thái lạ, bảo toàn báo cáo khi lỗi ở bước check lại hoặc khi dừng giữa chừng (`BATCH_ABORTED`).
+- **Luôn hiển thị `Lệch ≤ 0` & `Chỉ đối chiếu` trên tab `Theo danh sách`:** Tách cụm tùy chọn chạy ra ngoài khung cấu hình cột Excel (`#mvnp-batch-run-opts`) và cập nhật lưới 2 cột tương ứng.
+- **Lưu log cục bộ & bảo mật telemetry:** Tự lưu 250 dòng log gần nhất qua F5/Reload (`mvnp_log_history_v1`, kèm nút `Xóa log`); lọc thêm MST (`<taxcode>`), ngày `-`/`.`, `khach hang` không dấu, sửa regex tiền `đ`/`₫`, bỏ gửi text tự do dialog MISA; bổ sung `hash_sha256` trong `updates.xml` & `test-telemetry.mjs` trong CI; bổ sung endpoint `doGet?action=recent` có `READ_LOG_TOKEN` và rate limit trong `scripts/error-tracker.gs`.
+
 ---
 
 ## 4. Cập nhật khi có bản mới
@@ -102,7 +108,7 @@ Tự động đối chiếu tổng tiền VNPay cuối ngày trực tiếp trên
 
 ### Phát hành phiên bản mới lên GitHub Pages (30 giây)
 1. Sửa code và tăng số `"version"` trong `manifest.json` (VD `1.9.0` → `1.10.0`).
-2. Chạy test cục bộ: `node test-solver.mjs`
+2. Chạy test cục bộ: `node test-solver.mjs` và `node test-telemetry.mjs`
 3. Đẩy lên nhánh `main`:
    ```bash
    git add .
