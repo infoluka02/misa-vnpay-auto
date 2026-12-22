@@ -320,7 +320,11 @@
       context: contextObj
     };
 
-    return sendViaBackground(url, payload);
+    const res = await sendViaBackground(url, payload);
+    if (!res.ok && typeof console !== 'undefined' && console.warn) {
+      console.warn('[MISA VNPay Telemetry] reportError failed:', res.error || res.skipped || res);
+    }
+    return res;
   }
 
   /**
@@ -368,7 +372,11 @@
       context: cleanSummary
     };
 
-    return sendViaBackground(url, payload);
+    const res = await sendViaBackground(url, payload);
+    if (!res.ok && typeof console !== 'undefined' && console.warn) {
+      console.warn('[MISA VNPay Telemetry] reportRun failed:', res.error || res.skipped || res);
+    }
+    return res;
   }
 
   async function sendTestPing() {

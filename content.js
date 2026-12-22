@@ -333,6 +333,9 @@
           <button id="mvnp-btn-copy-log" class="mvnp-btn mvnp-btn-secondary mvnp-btn-xs" type="button" title="Copy toàn bộ nội dung Nhật ký vào Clipboard">
             Copy Log
           </button>
+          <button id="mvnp-btn-clear-log" class="mvnp-btn mvnp-btn-secondary mvnp-btn-xs" type="button" title="Xóa lịch sử Nhật ký đã lưu">
+            Xóa log
+          </button>
         </div>
         <div id="mvnp-log-box" class="mvnp-log" style="display:none;"></div>
       </div>
@@ -1148,18 +1151,71 @@
     } catch (_) {}
   }
 
+  const LOG_STORAGE_KEY = 'mvnp_log_history_v1';
+  const LOG_MAX_LINES = 250;
+  let logSaveTimer = null;
+
+  function flushLogsToStorage() {
+    if (logSaveTimer) {
+      clearTimeout(logSaveTimer);
+      logSaveTimer = null;
+    }
+    try {
+      if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+        chrome.storage.local.set({ [LOG_STORAGE_KEY]: state.logs.slice(-LOG_MAX_LINES) });
+      }
+    } catch (_) {}
+  }
+
+  function scheduleLogsSave(immediate) {
+    if (immediate) {
+      flushLogsToStorage();
+      return;
+    }
+    if (logSaveTimer) return;
+    logSaveTimer = setTimeout(flushLogsToStorage, 600);
+  }
+
   function addLog(msg, autoOpen) {
-    state.logs.push(`[${timeStr()}] ${msg}`);
-    if (state.logs.length > 120) state.logs.shift();
+    const line = `[${timeStr()}] ${msg}`;
+    state.logs.push(line);
+    if (state.logs.length > LOG_MAX_LINES) state.logs.splice(0, state.logs.length - LOG_MAX_LINES);
     elLogWrap.style.display = 'block';
     elLog.textContent = state.logs.join('\n');
-    if (autoOpen || String(msg || '').includes('❌')) {
+    const isErrLine = String(msg || '').includes('❌');
+    if (autoOpen || isErrLine) {
       setLogExpanded(true);
     } else {
       elLogTitle.textContent = `${logExpanded ? '▾' : '▸'} Nhật ký (${state.logs.length})`;
       if (logExpanded) elLog.scrollTop = elLog.scrollHeight;
     }
+    scheduleLogsSave(isErrLine);
     syncDockVisibility();
+  }
+
+  // Restore persisted log history so logs survive F5 / reload for debugging
+  try {
+    if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+      chrome.storage.local.get([LOG_STORAGE_KEY], (data) => {
+        const saved = data && Array.isArray(data[LOG_STORAGE_KEY]) ? data[LOG_STORAGE_KEY] : [];
+        if (saved.length > 0 && state.logs.length === 0) {
+          state.logs = saved.slice(-LOG_MAX_LINES);
+          elLogWrap.style.display = 'block';
+          elLog.textContent = state.logs.join('\n');
+          elLogTitle.textContent = `${logExpanded ? '▾' : '▸'} Nhật ký (${state.logs.length})`;
+          syncDockVisibility();
+        }
+      });
+    }
+  } catch (_) {}
+
+  // Warn visibly if remote Google Sheet telemetry webhook URL is missing (e.g. fresh unpacked install)
+  if (telemetry && typeof telemetry.loadConfig === 'function') {
+    telemetry.loadConfig((cfg) => {
+      if (cfg && cfg.enabled && !cfg.activeUrl) {
+        addLog('⚠️ Chưa có URL Google Sheet Tracking (chỉ tự gắn ở bản build GitHub) — log lỗi đang lưu cục bộ trên máy.');
+      }
+    });
   }
 
   function setStatus(kind, html) {
@@ -2090,6 +2146,18 @@
           elBtnCopyLog.textContent = orig;
         }, 1500);
       } catch (_) {}
+    });
+  }
+
+  const elBtnClearLog = panel.querySelector('#mvnp-btn-clear-log');
+  if (elBtnClearLog) {
+    elBtnClearLog.addEventListener('click', () => {
+      state.logs = [];
+      elLog.textContent = '';
+      elLogTitle.textContent = `${logExpanded ? '▾' : '▸'} Nhật ký (0)`;
+      elLogWrap.style.display = 'none';
+      flushLogsToStorage();
+      syncDockVisibility();
     });
   }
 

@@ -62,3 +62,6 @@
   - Kiểm chứng: `node --check content.js`, `node test-solver.mjs`, `node test-telemetry.mjs` PASS.
 - **2026-12-22 (Sửa bug test thực tế trên MISA):**
   - `auto-editor.js`: Khai báo thiếu `const solver = root.MisaVnpSolver;` gây `ReferenceError: solver is not defined` khi mở phiếu ở `openVoucherByRefNo()` (bắt được ngay khi user test sửa thật). Đã thêm dòng khai báo ở đầu file và kiểm tra lại.
+- **2026-12-22 (Lưu log cục bộ & cảnh báo rõ khi thiếu URL Tracking):**
+  - `content.js`: Lưu tối đa `250` dòng log gần nhất vào `chrome.storage.local` (`mvnp_log_history_v1`, debounce 600ms, ghi ngay khi có dòng `❌`), tự khôi phục sau F5/Reload, thêm nút **`Xóa log`**, và hiện 1 dòng cảnh báo nếu chưa có URL Google Sheet Tracking.
+  - `telemetry.js`: Ghi `console.warn` khi `reportError`/`reportRun` gửi thất bại để dễ debug trên Console.
