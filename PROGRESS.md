@@ -65,3 +65,5 @@
 - **2026-12-22 (Lưu log cục bộ & cảnh báo rõ khi thiếu URL Tracking):**
   - `content.js`: Lưu tối đa `250` dòng log gần nhất vào `chrome.storage.local` (`mvnp_log_history_v1`, debounce 600ms, ghi ngay khi có dòng `❌`), tự khôi phục sau F5/Reload, thêm nút **`Xóa log`**, và hiện 1 dòng cảnh báo nếu chưa có URL Google Sheet Tracking.
   - `telemetry.js`: Ghi `console.warn` khi `reportError`/`reportRun` gửi thất bại để dễ debug trên Console.
+- **2026-12-22 (Endpoint đọc log JSON an toàn cho auto-debug):**
+  - `scripts/error-tracker.gs`: Bổ sung `doGet?action=recent&limit=20&token=<READ_LOG_TOKEN>` trả JSON các dòng cuối `ErrorLogs` (tách riêng `READ_LOG_TOKEN` khỏi `TELEMETRY_TOKEN` của `doPost` để không làm gián đoạn extension đang gửi log).

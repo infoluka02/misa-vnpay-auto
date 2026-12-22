@@ -64,7 +64,43 @@ function getOrInitSheet() {
   return sheet;
 }
 
-function doGet() {
+function doGet(e) {
+  const params = (e && e.parameter) || {};
+  if (params.action === 'recent') {
+    try {
+      // Separate token for reading logs so existing extensions can keep posting logs without breaking.
+      const readToken = PropertiesService.getScriptProperties().getProperty('READ_LOG_TOKEN');
+      if (!readToken) {
+        return jsonResponse({
+          ok: false,
+          error: 'READ_LOG_TOKEN chưa được cấu hình trong Project Settings -> Script Properties.'
+        });
+      }
+      if (String(params.token || '') !== readToken) {
+        return jsonResponse({ ok: false, error: 'Unauthorized' });
+      }
+
+      const sheet = getOrInitSheet();
+      const lastRow = sheet.getLastRow();
+      if (lastRow <= 1) {
+        return jsonResponse({ ok: true, totalRows: 0, rows: [] });
+      }
+      const limit = Math.max(1, Math.min(100, Number(params.limit) || 20));
+      const dataRows = lastRow - 1;
+      const take = Math.min(limit, dataRows);
+      const startRow = lastRow - take + 1;
+      const values = sheet.getRange(startRow, 1, take, HEADERS.length).getValues();
+      const rows = values.map((r) => {
+        const obj = {};
+        for (let i = 0; i < HEADERS.length; i++) obj[HEADERS[i]] = r[i];
+        return obj;
+      });
+      return jsonResponse({ ok: true, totalRows: dataRows, rows: rows });
+    } catch (err) {
+      return jsonResponse({ ok: false, error: String(err && err.message ? err.message : err) });
+    }
+  }
+
   return jsonResponse({
     ok: true,
     service: 'misa-vnpay-auto-error-tracker',
