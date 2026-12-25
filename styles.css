@@ -103,6 +103,11 @@
   width: 760px;
 }
 
+#misa-vnp-panel.mvnp-dock-left {
+  left: 12px;
+  right: auto;
+}
+
 .mvnp-svg {
   width: 16px;
   height: 16px;
@@ -369,19 +374,24 @@
 /* Overlay Drawers */
 .mvnp-drawer {
   position: absolute;
-  inset: 0;
+  top: 48px;
+  left: 0;
+  right: 0;
+  bottom: 0;
   background: var(--mvnp-bg);
-  z-index: 20;
+  z-index: 30;
   display: flex;
   flex-direction: column;
   transform: translateX(100%);
-  transition: transform 0.18s ease;
+  transition: transform 0.18s ease, visibility 0.18s ease;
   pointer-events: none;
+  visibility: hidden;
 }
 
 .mvnp-drawer.open {
   transform: translateX(0);
   pointer-events: auto;
+  visibility: visible;
 }
 
 .mvnp-drawer-head {
@@ -1104,12 +1114,10 @@
   flex-direction: column;
 }
 
-.mvnp-options,
-.mvnp-batch-actions {
-  padding: 9px 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
+.mvnp-options .mvnp-row-between,
+.mvnp-batch-actions .mvnp-row-between {
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
 .mvnp-log-bar {

@@ -348,65 +348,6 @@
         </div>
       </div>
 
-      <!-- Overlay Drawer: Cài đặt -->
-      <div class="mvnp-drawer" id="mvnp-settings-drawer">
-        <div class="mvnp-drawer-head">
-          <span>Cài đặt</span>
-          <button type="button" class="mvnp-icon-btn" id="mvnp-btn-close-settings" title="Đóng">${svgIcon('mvnp-i-close')}</button>
-        </div>
-        <div class="mvnp-drawer-body">
-          <div class="mvnp-card">
-            <div class="mvnp-card-title">Đối chiếu</div>
-            <div class="mvnp-row-between">
-              <span>Tối đa ô chuyển</span>
-              <input id="mvnp-max-changes" class="mvnp-input-small" type="number" min="1" max="20" value="10" />
-            </div>
-            <div class="mvnp-row-between">
-              <span>TK công nợ mặc định</span>
-              <input id="mvnp-debt-acc" class="mvnp-input-small" type="text" value="1388" />
-            </div>
-          </div>
-
-          <div class="mvnp-card">
-            <div class="mvnp-card-title">Gửi lỗi ẩn danh</div>
-            <label class="mvnp-switch-wrap">
-              <input id="mvnp-tel-enabled" class="mvnp-switch-input" type="checkbox" checked />
-              <span class="mvnp-switch"></span>
-              <span>Tự gửi lỗi &amp; tóm tắt lần chạy (ẩn danh)</span>
-            </label>
-            <div style="font-size:11.5px;color:#64748b;">Trạng thái: <strong id="mvnp-tel-status">Đang kiểm tra...</strong></div>
-          </div>
-
-          <div class="mvnp-card">
-            <div class="mvnp-card-title">Công cụ hỗ trợ</div>
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
-              <button id="mvnp-btn-clear-hl" class="mvnp-btn mvnp-btn-secondary mvnp-btn-xs" type="button" style="height:30px;">Xóa màu bảng</button>
-              <button id="mvnp-btn-copy-res" class="mvnp-btn mvnp-btn-secondary mvnp-btn-xs" type="button" style="height:30px;">Copy kết quả</button>
-              <button id="mvnp-btn-record" class="mvnp-btn mvnp-btn-rec mvnp-btn-xs" type="button" style="height:30px;" title="Ghi lại các bước thao tác tay trên MISA (ẩn danh) để tinh chỉnh tool">Record thao tác</button>
-              <button id="mvnp-btn-debug-dom" class="mvnp-btn mvnp-btn-secondary mvnp-btn-xs" type="button" style="height:30px;" title="Copy cấu trúc nút/bảng hiện tại trên màn hình MISA">Copy DOM</button>
-            </div>
-          </div>
-
-          <div class="mvnp-card">
-            <div class="mvnp-card-title">Phiên bản</div>
-            <div class="mvnp-row-between">
-              <span>MISA VNPay Auto <strong>v${esc(EXT_VERSION)}</strong></span>
-              <button id="mvnp-btn-check-upd" class="mvnp-btn mvnp-btn-secondary mvnp-btn-xs" type="button">Kiểm tra cập nhật</button>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- Overlay Drawer: Lịch sử -->
-      <div class="mvnp-drawer" id="mvnp-history-drawer">
-        <div class="mvnp-drawer-head">
-          <span>Lịch sử đã lưu</span>
-          <button type="button" class="mvnp-icon-btn" id="mvnp-btn-close-history" title="Đóng">${svgIcon('mvnp-i-close')}</button>
-        </div>
-        <div id="mvnp-history-body" class="mvnp-drawer-body"></div>
-      </div>
-    </div>
-
     <!-- Sticky Bottom Dock -->
     <div class="mvnp-dock-section" id="mvnp-dock-section" style="display:none;">
       <div class="mvnp-options" id="mvnp-auto-controls" style="display:none;">
@@ -432,7 +373,7 @@
           <button id="mvnp-batch-btn-export" class="mvnp-btn mvnp-btn-info mvnp-btn-xs" type="button" style="display:none;height:32px;">
             Xuất báo cáo
           </button>
-          <div class="mvnp-row" style="gap:6px;margin-left:auto;">
+          <div id="mvnp-batch-run-group" class="mvnp-row" style="gap:6px;margin-left:auto;">
             <button id="mvnp-batch-btn-run" class="mvnp-btn mvnp-btn-warning" type="button">
               Chạy 0 ngày
             </button>
@@ -457,6 +398,80 @@
         </div>
         <div id="mvnp-log-box" class="mvnp-log" style="display:none;"></div>
       </div>
+    </div>
+
+    <!-- Overlay Drawer: Cài đặt (covers body + dock) -->
+    <div class="mvnp-drawer" id="mvnp-settings-drawer" inert>
+      <div class="mvnp-drawer-head">
+        <span>Cài đặt</span>
+        <button type="button" class="mvnp-icon-btn" id="mvnp-btn-close-settings" title="Đóng">${svgIcon('mvnp-i-close')}</button>
+      </div>
+      <div class="mvnp-drawer-body">
+        <div class="mvnp-card">
+          <div class="mvnp-card-title">Đối chiếu</div>
+          <div class="mvnp-row-between">
+            <span>Tối đa ô chuyển</span>
+            <input id="mvnp-max-changes" class="mvnp-input-small" type="number" min="1" max="20" value="10" />
+          </div>
+          <div class="mvnp-row-between">
+            <span>TK công nợ mặc định</span>
+            <input id="mvnp-debt-acc" class="mvnp-input-small" type="text" value="1388" />
+          </div>
+        </div>
+
+        <div class="mvnp-card">
+          <div class="mvnp-card-title">Gửi lỗi ẩn danh</div>
+          <label class="mvnp-switch-wrap">
+            <input id="mvnp-tel-enabled" class="mvnp-switch-input" type="checkbox" checked />
+            <span class="mvnp-switch"></span>
+            <span>Tự gửi lỗi &amp; tóm tắt lần chạy (ẩn danh)</span>
+          </label>
+          <div style="font-size:11.5px;color:#64748b;">Trạng thái: <strong id="mvnp-tel-status">Đang kiểm tra...</strong></div>
+        </div>
+
+        <div class="mvnp-card">
+          <div class="mvnp-card-title">Công cụ hỗ trợ</div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+            <button id="mvnp-btn-clear-hl" class="mvnp-btn mvnp-btn-secondary mvnp-btn-xs" type="button" style="height:30px;">Xóa màu bảng</button>
+            <button id="mvnp-btn-copy-res" class="mvnp-btn mvnp-btn-secondary mvnp-btn-xs" type="button" style="height:30px;">Copy kết quả</button>
+            <button id="mvnp-btn-record" class="mvnp-btn mvnp-btn-rec mvnp-btn-xs" type="button" style="height:30px;" title="Ghi lại các bước thao tác tay trên MISA (ẩn danh) để tinh chỉnh tool">Record thao tác</button>
+            <button id="mvnp-btn-debug-dom" class="mvnp-btn mvnp-btn-secondary mvnp-btn-xs" type="button" style="height:30px;" title="Copy cấu trúc nút/bảng hiện tại trên màn hình MISA">Copy DOM</button>
+          </div>
+        </div>
+
+        <div class="mvnp-card">
+          <div class="mvnp-card-title">Giao diện</div>
+          <div class="mvnp-row-between">
+            <span>Vị trí bảng</span>
+            <select id="mvnp-dock-side" class="mvnp-batch-select" style="width:140px;">
+              <option value="right">Bên phải (mặc định)</option>
+              <option value="left">Bên trái</option>
+            </select>
+          </div>
+          <label class="mvnp-switch-wrap">
+            <input id="mvnp-push-page" class="mvnp-switch-input" type="checkbox" />
+            <span class="mvnp-switch"></span>
+            <span>Đẩy trang MISA sang bên (tránh che bảng)</span>
+          </label>
+        </div>
+
+        <div class="mvnp-card">
+          <div class="mvnp-card-title">Phiên bản</div>
+          <div class="mvnp-row-between">
+            <span>MISA VNPay Auto <strong>v${esc(EXT_VERSION)}</strong></span>
+            <button id="mvnp-btn-check-upd" class="mvnp-btn mvnp-btn-secondary mvnp-btn-xs" type="button">Kiểm tra cập nhật</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Overlay Drawer: Lịch sử (covers body + dock) -->
+    <div class="mvnp-drawer" id="mvnp-history-drawer" inert>
+      <div class="mvnp-drawer-head">
+        <span>Lịch sử đã lưu</span>
+        <button type="button" class="mvnp-icon-btn" id="mvnp-btn-close-history" title="Đóng">${svgIcon('mvnp-i-close')}</button>
+      </div>
+      <div id="mvnp-history-body" class="mvnp-drawer-body"></div>
     </div>
   `;
 
@@ -499,6 +514,7 @@
   const elBatchSkipOk = panel.querySelector('#mvnp-batch-skip-ok');
   const elBatchList = panel.querySelector('#mvnp-batch-list');
   const elBatchActions = panel.querySelector('#mvnp-batch-actions');
+  const elBatchRunGroup = panel.querySelector('#mvnp-batch-run-group');
   const elBatchBtnRun = panel.querySelector('#mvnp-batch-btn-run');
   const elBatchBtnStop = panel.querySelector('#mvnp-batch-btn-stop');
   const elBatchBtnExport = panel.querySelector('#mvnp-batch-btn-export');
@@ -521,6 +537,8 @@
   const elTelEnabled = panel.querySelector('#mvnp-tel-enabled');
   const elTelStatus = panel.querySelector('#mvnp-tel-status');
   const elBtnCheckUpd = panel.querySelector('#mvnp-btn-check-upd');
+  const elDockSide = panel.querySelector('#mvnp-dock-side');
+  const elPushPage = panel.querySelector('#mvnp-push-page');
   const elBatchToggleCols = panel.querySelector('#mvnp-batch-toggle-cols');
   const elBatchStepper = panel.querySelector('#mvnp-batch-stepper');
   const elBtnSolve = panel.querySelector('#mvnp-btn-solve');
@@ -1945,6 +1963,23 @@
       return;
     }
 
+    if (!extraOpts || !extraOpts.fromResume) {
+      const readWarn = state.readMeta && state.readMeta.warning;
+      const skippedCnt = state.result && Array.isArray(state.result.skipped) ? state.result.skipped.length : 0;
+      if (readWarn || skippedCnt > 0) {
+        const warnParts = [];
+        if (readWarn) warnParts.push(`• ${readWarn}`);
+        if (skippedCnt > 0) warnParts.push(`• Có ${skippedCnt} phiếu thanh toán một phần / trạng thái lạ bị bỏ qua khỏi tổng.`);
+        const okProceed = window.confirm(
+          `Cảnh báo an toàn dữ liệu ngày ${state.activeDateKey || ''}:\n${warnParts.join('\n')}\n\nBạn có chắc chắn vẫn muốn sửa phiếu không?`
+        );
+        if (!okProceed) {
+          setStatus('warn', 'Đã hủy chạy do cảnh báo dữ liệu đọc bảng.');
+          return;
+        }
+      }
+    }
+
     const opts = Object.assign(
       {
         autoSave: Boolean(elAutoSave.checked),
@@ -2247,6 +2282,13 @@
     }
   });
 
+  function setDrawerOpen(drawerEl, btnEl, open) {
+    if (!drawerEl) return;
+    drawerEl.classList.toggle('open', Boolean(open));
+    drawerEl.inert = !open;
+    if (btnEl) btnEl.classList.toggle('active', Boolean(open));
+  }
+
   launcher.addEventListener('click', () => {
     if (lMoved) {
       lMoved = false;
@@ -2254,6 +2296,7 @@
     }
     launcher.classList.add('hidden');
     panel.classList.remove('hidden');
+    applyPanelDocking();
     refreshResumeBanner(true);
     syncTableAndAutoRestore();
     if (!editor.findVoucherDetailContainer || !editor.findVoucherDetailContainer()) {
@@ -2262,31 +2305,27 @@
   });
 
   elBtnHistory.addEventListener('click', () => {
-    const open = elHistoryDrawer.classList.toggle('open');
-    elBtnHistory.classList.toggle('active', open);
-    elSettingsDrawer.classList.remove('open');
-    elBtnSettings.classList.remove('active');
+    const open = !elHistoryDrawer.classList.contains('open');
+    setDrawerOpen(elHistoryDrawer, elBtnHistory, open);
+    setDrawerOpen(elSettingsDrawer, elBtnSettings, false);
     if (open) renderHistoryDrawer();
   });
 
   elBtnSettings.addEventListener('click', () => {
-    const open = elSettingsDrawer.classList.toggle('open');
-    elBtnSettings.classList.toggle('active', open);
-    elHistoryDrawer.classList.remove('open');
-    elBtnHistory.classList.remove('active');
+    const open = !elSettingsDrawer.classList.contains('open');
+    setDrawerOpen(elSettingsDrawer, elBtnSettings, open);
+    setDrawerOpen(elHistoryDrawer, elBtnHistory, false);
   });
 
   if (elBtnCloseSettings) {
     elBtnCloseSettings.addEventListener('click', () => {
-      elSettingsDrawer.classList.remove('open');
-      elBtnSettings.classList.remove('active');
+      setDrawerOpen(elSettingsDrawer, elBtnSettings, false);
     });
   }
 
   if (elBtnCloseHistory) {
     elBtnCloseHistory.addEventListener('click', () => {
-      elHistoryDrawer.classList.remove('open');
-      elBtnHistory.classList.remove('active');
+      setDrawerOpen(elHistoryDrawer, elBtnHistory, false);
     });
   }
 
@@ -2323,18 +2362,78 @@
   }
 
   const WIDE_MODE_KEY = 'mvnp_wide_mode_v1';
+  const DOCK_SIDE_KEY = 'mvnp_dock_side_v1';
+  const PUSH_PAGE_KEY = 'mvnp_push_page_v1';
+
+  function clampPanelToViewport() {
+    if (!panel.style.left) return;
+    const curL = parseFloat(panel.style.left);
+    const curT = parseFloat(panel.style.top);
+    const maxL = Math.max(6, window.innerWidth - panel.offsetWidth - 6);
+    const maxT = Math.max(6, window.innerHeight - 80);
+    if (Number.isFinite(curL)) panel.style.left = Math.max(6, Math.min(maxL, curL)) + 'px';
+    if (Number.isFinite(curT)) panel.style.top = Math.max(6, Math.min(maxT, curT)) + 'px';
+  }
+
+  function applyPanelDocking() {
+    const side = (elDockSide && elDockSide.value) === 'left' ? 'left' : 'right';
+    const push = Boolean(elPushPage && elPushPage.checked);
+    panel.classList.toggle('mvnp-dock-left', side === 'left');
+    if (panel.classList.contains('hidden') || !push) {
+      document.documentElement.style.marginLeft = '';
+      document.documentElement.style.marginRight = '';
+    } else {
+      const px = (panel.classList.contains('mvnp-wide') ? 776 : 416) + 'px';
+      if (side === 'left') {
+        document.documentElement.style.marginLeft = px;
+        document.documentElement.style.marginRight = '';
+      } else {
+        document.documentElement.style.marginRight = px;
+        document.documentElement.style.marginLeft = '';
+      }
+    }
+  }
+
+  try {
+    if (elDockSide && localStorage.getItem(DOCK_SIDE_KEY) === 'left') elDockSide.value = 'left';
+    if (elPushPage && localStorage.getItem(PUSH_PAGE_KEY) === '1') elPushPage.checked = true;
+  } catch (_) {}
+
+  if (elDockSide) {
+    elDockSide.addEventListener('change', () => {
+      panel.style.left = '';
+      panel.style.top = '';
+      panel.style.height = '';
+      panel.style.right = '';
+      panel.style.bottom = '';
+      try { localStorage.setItem(DOCK_SIDE_KEY, elDockSide.value); } catch (_) {}
+      applyPanelDocking();
+    });
+  }
+  if (elPushPage) {
+    elPushPage.addEventListener('change', () => {
+      try { localStorage.setItem(PUSH_PAGE_KEY, elPushPage.checked ? '1' : '0'); } catch (_) {}
+      applyPanelDocking();
+    });
+  }
+
   function applyWideMode(isWide) {
     panel.classList.toggle('mvnp-wide', Boolean(isWide));
     if (elBtnExpand) {
       elBtnExpand.innerHTML = svgIcon(isWide ? 'mvnp-i-shrink' : 'mvnp-i-expand');
       elBtnExpand.title = isWide ? 'Thu hẹp (400px)' : 'Mở rộng 2 cột (760px)';
     }
+    clampPanelToViewport();
+    applyPanelDocking();
   }
   try {
     if (localStorage.getItem(WIDE_MODE_KEY) === '1') {
       applyWideMode(true);
     }
   } catch (_) {}
+  applyPanelDocking();
+  window.addEventListener('resize', clampPanelToViewport);
+
   if (elBtnExpand) {
     elBtnExpand.addEventListener('click', () => {
       const nextWide = !panel.classList.contains('mvnp-wide');
@@ -2348,6 +2447,7 @@
   elBtnMinimize.addEventListener('click', () => {
     panel.classList.add('hidden');
     launcher.classList.remove('hidden');
+    applyPanelDocking();
   });
 
   elBtnSolve.addEventListener('click', () => handleSolve(false));
@@ -2380,12 +2480,19 @@
     addLog('Đang gửi lệnh dừng khẩn cấp...');
   });
 
-  // Global ESC emergency stop when automation is running (physical keypress only)
+  // Global ESC emergency stop when automation is running, or close open drawer
   window.addEventListener('keydown', (e) => {
-    if (e.isTrusted && e.key === 'Escape' && (editor.isRunning() || (batch && batch.isRunning()))) {
+    if (!e.isTrusted || e.key !== 'Escape') return;
+    if (editor.isRunning() || (batch && batch.isRunning())) {
       if (batch && batch.isRunning()) batch.abort();
       if (editor.isRunning()) editor.abort();
       addLog('Nhấn ESC — kích hoạt dừng khẩn cấp!');
+      return;
+    }
+    if (elSettingsDrawer.classList.contains('open')) {
+      setDrawerOpen(elSettingsDrawer, elBtnSettings, false);
+    } else if (elHistoryDrawer.classList.contains('open')) {
+      setDrawerOpen(elHistoryDrawer, elBtnHistory, false);
     }
   });
 
@@ -2572,33 +2679,43 @@
     }
   });
 
-  // Draggable header
+  // Draggable header (only lock fixed coordinates once moved >= 5px)
   const dragHandle = panel.querySelector('#mvnp-drag-handle');
   let dragging = false;
-  let dragOffsetX = 0;
-  let dragOffsetY = 0;
+  let panelMoved = false;
+  let dragStartX = 0;
+  let dragStartY = 0;
+  let dragOrigLeft = 0;
+  let dragOrigTop = 0;
+  let dragOrigHeight = 0;
 
   dragHandle.addEventListener('mousedown', (e) => {
     if (e.target.closest('button')) return;
     dragging = true;
+    panelMoved = false;
     const rect = panel.getBoundingClientRect();
-    dragOffsetX = e.clientX - rect.left;
-    dragOffsetY = e.clientY - rect.top;
-    panel.style.height = rect.height + 'px';
-    panel.style.right = 'auto';
-    panel.style.bottom = 'auto';
-    panel.style.left = rect.left + 'px';
-    panel.style.top = rect.top + 'px';
+    dragStartX = e.clientX;
+    dragStartY = e.clientY;
+    dragOrigLeft = rect.left;
+    dragOrigTop = rect.top;
+    dragOrigHeight = rect.height;
   });
 
   window.addEventListener('mousemove', (e) => {
     if (!dragging) return;
-    const maxL = window.innerWidth - 100;
-    const maxT = window.innerHeight - 60;
-    const nextL = Math.max(0, Math.min(maxL, e.clientX - dragOffsetX));
-    const nextT = Math.max(0, Math.min(maxT, e.clientY - dragOffsetY));
-    panel.style.left = nextL + 'px';
-    panel.style.top = nextT + 'px';
+    const dx = e.clientX - dragStartX;
+    const dy = e.clientY - dragStartY;
+    if (!panelMoved && Math.hypot(dx, dy) < 5) return;
+    if (!panelMoved) {
+      panelMoved = true;
+      panel.style.height = dragOrigHeight + 'px';
+      panel.style.right = 'auto';
+      panel.style.bottom = 'auto';
+    }
+    const maxL = Math.max(6, window.innerWidth - panel.offsetWidth - 6);
+    const maxT = Math.max(6, window.innerHeight - 80);
+    panel.style.left = Math.max(6, Math.min(maxL, dragOrigLeft + dx)) + 'px';
+    panel.style.top = Math.max(6, Math.min(maxT, dragOrigTop + dy)) + 'px';
   });
 
   window.addEventListener('mouseup', () => {
@@ -2790,11 +2907,17 @@
 
   function updateBatchExportButton() {
     const rep = batchState.lastReport;
-    if (batchState.mode === 'batch' && rep && Array.isArray(rep.summaryRows) && rep.summaryRows.length > 0) {
+    const hasRep = Boolean(rep && Array.isArray(rep.summaryRows) && rep.summaryRows.length > 0);
+    const hasItems = Boolean(batchState.items && batchState.items.length > 0);
+    if (batchState.mode === 'batch' && hasRep) {
       elBatchBtnExport.style.display = 'inline-flex';
       elBatchBtnExport.textContent = `Xuất báo cáo (${rep.summaryRows.length} ngày)`;
     } else {
       elBatchBtnExport.style.display = 'none';
+    }
+    if (batchState.mode === 'batch') {
+      elBatchActions.style.display = hasItems || hasRep ? 'flex' : 'none';
+      if (elBatchRunGroup) elBatchRunGroup.style.display = hasItems ? 'flex' : 'none';
     }
     syncDockVisibility();
   }
@@ -2849,7 +2972,8 @@
     updateBatchStepper(Boolean(batch && batch.isRunning()));
     if (!batchState.items.length) {
       elBatchQueueWrap.style.display = 'none';
-      elBatchActions.style.display = 'none';
+      if (elBatchRunGroup) elBatchRunGroup.style.display = 'none';
+      updateBatchExportButton();
       elBatchList.innerHTML = '';
       syncDockVisibility();
       return;
@@ -2857,6 +2981,7 @@
 
     elBatchQueueWrap.style.display = 'flex';
     elBatchActions.style.display = batchState.mode === 'batch' ? 'flex' : 'none';
+    if (elBatchRunGroup) elBatchRunGroup.style.display = 'flex';
     syncDockVisibility();
     const isRunningNow = Boolean(batch && batch.isRunning());
 

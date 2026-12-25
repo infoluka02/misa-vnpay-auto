@@ -119,6 +119,8 @@
     const cdOffset = readU32(view, eocdOffset + 16);
 
     const files = new Map();
+    let totalUncompressed = 0;
+    const MAX_UNCOMPRESSED_BYTES = 50 * 1024 * 1024;
     let ptr = cdOffset;
     for (let i = 0; i < totalEntries; i++) {
       if (ptr + 46 > u8.length || readU32(view, ptr) !== 0x02014b50) break;
@@ -141,9 +143,18 @@
       const compData = u8.subarray(dataStart, dataStart + compSize);
 
       if (method === 0) {
+        totalUncompressed += compData.length;
+        if (totalUncompressed > MAX_UNCOMPRESSED_BYTES) {
+          throw new Error('File Excel vượt quá giới hạn giải nén an toàn (50MB).');
+        }
         files.set(name, compData);
       } else if (method === 8) {
-        files.set(name, await inflateRawBytes(compData));
+        const inflated = await inflateRawBytes(compData);
+        totalUncompressed += inflated.length;
+        if (totalUncompressed > MAX_UNCOMPRESSED_BYTES) {
+          throw new Error('File Excel vượt quá giới hạn giải nén an toàn (50MB).');
+        }
+        files.set(name, inflated);
       }
     }
 
@@ -928,7 +939,8 @@
           if (val === null || val === undefined || val === '') {
             return `<c r="${ref}" s="${textStyle}"/>`;
           }
-          return `<c r="${ref}" t="inlineStr" s="${textStyle}"><is><t>${xmlEscape(val)}</t></is></c>`;
+          const safeVal = /^[=+\-@\t\r]/.test(String(val)) ? "'" + String(val) : String(val);
+          return `<c r="${ref}" t="inlineStr" s="${textStyle}"><is><t>${xmlEscape(safeVal)}</t></is></c>`;
         })
         .join('');
 

@@ -86,3 +86,9 @@
   - Bump phiên bản lên `2.3.0` (`manifest.json`, `README.md`, `PROJECT_CONTEXT.md`, `WORKSPACE_MAP.md`, `MEMORY.md`).
   - Kiểm chứng syntax 12/12 file JS/MJS, `test-solver.mjs`, `test-telemetry.mjs` PASS, sync `workspace_index.db`.
   - Commit, push `origin/main`, tạo tag & GitHub Release `v2.3.0`.
+- **v2.3.1 (2026-12-25) — Phương án 2 (P0 + P1 an toàn kế toán, hoàn thiện UI v3, dọn bản sao):**
+  - Dọn sạch các file bản sao xung đột Google Drive (`* (1)*`) khỏi working tree.
+  - `auto-editor.js`: Thu hẹp allowlist dialog Cất/Ghi sổ; so khớp mã TK công nợ chính xác (`accountCodeEquals`); re-verify trạng thái + TK sau Cất; fast-path "đã đúng sẵn" tôn trọng chế độ An toàn.
+  - `xlsx-lite.js`: Giới hạn giải nén 50MB chống zip bomb; escape công thức `=`, `+`, `-`, `@` khi xuất `.xlsx`.
+  - `content.js` & `styles.css`: Drawer phủ kín dock + `inert`/`ESC`; tách `Xuất báo cáo` độc lập; sửa kéo header + `clampPanelToViewport()`; thêm ghim Trái/Phải + Đẩy trang MISA; cảnh báo xác nhận ở tab `Một ngày` khi thiếu dữ liệu hoặc có phiếu `partial`.
+  - Bump `v2.3.1` (`manifest.json`, `README.md`, `PROJECT_CONTEXT.md`, `WORKSPACE_MAP.md`, `MEMORY.md`), test & sync DB cục bộ.

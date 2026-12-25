@@ -584,23 +584,16 @@
         dlgText.includes('phát hành hóa đơn điện tử'));
 
     const knownSavePostNotices = [
-      'bạn có muốn',
-      'có muốn',
-      'tiếp tục',
-      'cất',
-      'ghi sổ',
-      'chứng từ',
-      'số lượng',
-      'tồn kho',
-      'giá vốn',
-      'đơn giá',
-      'chênh lệch',
-      'bảng kê',
-      'hóa đơn',
-      'trạng thái',
-      'cảnh báo',
-      'đã tồn tại',
-      'tự động'
+      'bạn có muốn cất',
+      'bạn có muốn ghi sổ',
+      'bạn có muốn tiếp tục',
+      'có muốn tiếp tục không',
+      'bảng kê thuế',
+      'hóa đơn điện tử',
+      'tự động đánh lại số',
+      'số chứng từ sẽ được tự động',
+      'cất và ghi sổ thành công',
+      'ghi sổ thành công'
     ];
     const isSaveOrPostNotice =
       (allowedKinds.includes('save') || allowedKinds.includes('post')) &&
@@ -1795,11 +1788,17 @@
     await sleep(220);
 
     const afterVal = getCellAccountValue(cell);
-    if (!afterVal.includes(targetAccount)) {
+    if (!accountCodeEquals(afterVal, targetAccount)) {
       throw new Error(
         `Xác minh thất bại ở dòng ${rowNum}: TK công nợ hiện là "${afterVal}", chưa đổi thành "${targetAccount}". Đã dừng để tránh Cất sai!`
       );
     }
+  }
+
+  function accountCodeEquals(actualVal, targetAccount) {
+    const actual = String(actualVal || '').trim().split(/[\s\-–—(:]/)[0].trim();
+    const target = String(targetAccount || '').trim();
+    return Boolean(target && actual === target);
   }
 
   function findCopyDownMenuItem() {
@@ -1956,7 +1955,7 @@
 
     // Final strict verification across every active row before allowing Cất
     const finalRows = getActiveDebtRows(table, debtCol);
-    const badRows = finalRows.filter((r) => !r.currentVal.includes(targetAccount));
+    const badRows = finalRows.filter((r) => !accountCodeEquals(r.currentVal, targetAccount));
     if (badRows.length > 0) {
       throw new Error(
         `Xác minh cuối thất bại: dòng ${badRows[0].rowNum} vẫn có TK công nợ = "${badRows[0].currentVal}" (chưa phải ${targetAccount}). Đã dừng để tránh Cất sai!`
@@ -2157,6 +2156,10 @@
       const hasBoGhi = Boolean(findButtonByText(detail, ['bỏ ghi'], false));
       const hasGhiSo = Boolean(findButtonByText(detail, ['ghi sổ'], false));
       if (hasBoGhi) {
+        if (!opts.autoSave && !opts.fromResume) {
+          log(`✅ Phiếu ${displayLabel} đã đúng trạng thái & Đã ghi sổ sẵn (Chế độ An toàn: dừng tại đây để bạn kiểm tra).`);
+          return { saved: true, stopSafeMode: true, key: voucherKey, refNo: voucher.refNo, invNo: voucher.invNo, displayLabel };
+        }
         log(`✅ Phiếu ${displayLabel} đã có đúng trạng thái mục tiêu và đang Đã ghi sổ sẵn!`);
         if (opts.autoSave && opts.closeAfterSave) {
           await closeVoucherDetail(detail, log);
@@ -2362,6 +2365,15 @@
       // 6. Check posting state and re-post ("Ghi sổ" lại) if MISA left it unposted!
       await postOpenVoucherIfNeeded(detail, refNo, log, Boolean(editInfo && editInfo.wasPosted));
 
+      // 6b. Re-verify saved payment status & debt account on the form before closing
+      if (findVoucherDetailContainer() && !isEditModeActive(detail)) {
+        if (!doesOpenVoucherMatchTarget(detail, changeItem.direction, debtAcc)) {
+          throw new Error(
+            `Đã Cất & Ghi sổ nhưng kiểm tra lại trên form ${displayLabel} không khớp trạng thái/TK mục tiêu. Đã dừng để bạn kiểm tra.`
+          );
+        }
+      }
+
       // 7. Close voucher detail and return to SAVoucher list if requested
       if (opts.closeAfterSave && findVoucherDetailContainer()) {
         await closeVoucherDetail(detail, log);
@@ -2435,6 +2447,7 @@
         if (res.saved) {
           completedKeys.push(key);
           onItemDone(key, 'saved');
+          if (res.stopSafeMode) break;
         } else {
           onItemDone(key, 'filled');
           // In safe (non-autoSave) mode, stop after filling 1 voucher so user can verify & click Cất

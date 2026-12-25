@@ -1,4 +1,4 @@
-# ⚡ MISA VNPay Auto — Chrome / Edge Extension (`v2.3.0`)
+# ⚡ MISA VNPay Auto — Chrome / Edge Extension (`v2.3.1`)
 
 Tự động đối chiếu tổng tiền VNPay cuối ngày trực tiếp trên **MISA AMIS Kế toán** (`https://actapp.misa.vn/app/SA/SAVoucher`) và hỗ trợ tự động sửa phiếu đúng quy trình:
 
@@ -63,7 +63,7 @@ Tự động đối chiếu tổng tiền VNPay cuối ngày trực tiếp trên
 
 ---
 
-## 3. Cải tiến an toàn & tính năng nâng cao (`v2.2.19` – `v2.3.0`)
+## 3. Cải tiến an toàn & tính năng nâng cao (`v2.2.19` – `v2.3.1`)
 
 ### 3.1. Kiểm tra an toàn P0 (`v2.2.19`) — chống sửa nhầm, chống mất dữ liệu
 - **Xác minh bộ lọc ngày & quét đủ dữ liệu trước khi sửa:** Khi tự mở `Bộ lọc`, tool kiểm tra đúng chip ngày hạch toán và đóng drawer trước khi đọc *(tránh đọc nhầm dữ liệu ngày cũ)*. Nếu dữ liệu đọc về thiếu/cảnh báo hoặc lệch ngày `deriveDateKey`, batch **chặn sửa ngay** thay vì sửa trên dữ liệu sai.
@@ -96,6 +96,11 @@ Tự động đối chiếu tổng tiền VNPay cuối ngày trực tiếp trên
 - **Segmented control `Một ngày | Nhiều ngày` & Wizard 3 bước:** Tab `Nhiều ngày` chia rõ `1. Nạp dữ liệu` (có nút `Chỉnh cột`) → `2. Chọn ngày` → `3. Tùy chọn` (luôn hiển thị `Lệch ≤ 0` & `Chỉ đối chiếu`).
 - **Action bar & Nhật ký cố định đáy:** Nút chạy chính, công tắc `Tự Cất & Ghi sổ`, nút `Dừng (ESC)` và thanh `Nhật ký` trượt luôn nằm cố định dưới đáy panel.
 - **Overlay Drawers (`Cài đặt` & `Lịch sử`):** `Cài đặt` chứa `Tối đa ô`, `TK công nợ`, công tắc opt-out gửi lỗi ẩn danh, nhóm công cụ hỗ trợ (`Xóa màu / Copy kết quả / Record thao tác / Copy DOM`) và nút `Kiểm tra cập nhật`; `Lịch sử` có badge đếm số ngày đã lưu. Giữ nguyên 100% lõi đối chiếu & bảng màu tô dòng MISA thân thiện mù màu.
+
+### 3.6. Vá an toàn kế toán & hoàn thiện UI v3 (`v2.3.1`)
+- **An toàn `auto-editor.js`:** Thu hẹp danh sách hộp thoại tự bấm `Có/OK` khi `Cất/Ghi sổ` về allowlist chính xác; so khớp mã TK công nợ chính xác (`===`) thay vì `includes()`; xác minh lại trạng thái thanh toán & TK sau khi `Cất & Ghi sổ`; đường tắt "đã đúng sẵn" tôn trọng chế độ An toàn.
+- **Hoàn thiện Side-Panel UI v3:** Overlay Drawer phủ kín cả Action bar + hỗ trợ `inert` & `ESC` đóng drawer; tách nút `Xuất báo cáo` độc lập; sửa kéo header không khóa cứng chiều cao & tự clamp vị trí khi Expand/Resize; thêm tùy chọn ghim **Trái / Phải** và **Đẩy trang MISA sang bên**; cảnh báo xác nhận ở tab `Một ngày` khi thiếu dữ liệu hoặc có phiếu thanh toán một phần.
+- **An toàn `.xlsx` (`xlsx-lite.js`):** Giới hạn dung lượng giải nén tối đa 50MB và escape các ô bắt đầu bằng `=`, `+`, `-`, `@` khi xuất báo cáo.
 
 ---
 
