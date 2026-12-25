@@ -108,12 +108,16 @@
     return d.toTimeString().slice(0, 8);
   }
 
+  function svgIcon(id, cls) {
+    return `<svg class="mvnp-svg ${cls || ''}" aria-hidden="true"><use href="#${id}"/></svg>`;
+  }
+
   // Create launcher pill + panel
   const launcher = document.createElement('button');
   launcher.id = 'misa-vnp-launcher';
   launcher.type = 'button';
-  launcher.title = 'Bấm để mở, hoặc kéo thả để di chuyển vị trí nút';
-  launcher.innerHTML = '<span>⚡</span><span>VNPay Đối chiếu</span>';
+  launcher.title = 'Mở MISA VNPay Auto (kéo thả để di chuyển)';
+  launcher.innerHTML = '<svg class="mvnp-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg>';
 
   // Restore saved launcher position if user dragged it earlier
   const LAUNCHER_POS_KEY = 'mvnp_launcher_pos_v1';
@@ -136,238 +140,322 @@
   panel.id = 'misa-vnp-panel';
   panel.className = 'hidden';
   panel.innerHTML = `
+    <svg xmlns="http://www.w3.org/2000/svg" style="display:none;" aria-hidden="true">
+      <symbol id="mvnp-i-bolt" viewBox="0 0 24 24"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></symbol>
+      <symbol id="mvnp-i-cal" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></symbol>
+      <symbol id="mvnp-i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></symbol>
+      <symbol id="mvnp-i-expand" viewBox="0 0 24 24"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></symbol>
+      <symbol id="mvnp-i-shrink" viewBox="0 0 24 24"><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/></symbol>
+      <symbol id="mvnp-i-min" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+      <symbol id="mvnp-i-close" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+      <symbol id="mvnp-i-upload" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12"/></symbol>
+      <symbol id="mvnp-i-clip" viewBox="0 0 24 24"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></symbol>
+      <symbol id="mvnp-i-play" viewBox="0 0 24 24"><polygon points="6 3 20 12 6 21 6 3"/></symbol>
+      <symbol id="mvnp-i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1"/></symbol>
+      <symbol id="mvnp-i-dl" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></symbol>
+      <symbol id="mvnp-i-list" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></symbol>
+      <symbol id="mvnp-i-lock" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
+      <symbol id="mvnp-i-term" viewBox="0 0 24 24"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></symbol>
+      <symbol id="mvnp-i-trash" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></symbol>
+      <symbol id="mvnp-i-eye" viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></symbol>
+      <symbol id="mvnp-i-chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></symbol>
+    </svg>
+
     <div class="mvnp-header" id="mvnp-drag-handle">
       <div class="mvnp-title">
-        <span>⚡ MISA VNPay Auto</span>
+        <div class="mvnp-brand-icon">${svgIcon('mvnp-i-bolt')}</div>
+        <span>VNPay Đối chiếu</span>
         <span class="mvnp-badge">v${esc(EXT_VERSION)}</span>
       </div>
       <div class="mvnp-header-actions">
-        <button class="mvnp-header-pill" id="mvnp-btn-history" type="button" title="Lịch sử phương án đã lưu theo từng ngày">📅 0</button>
-        <button class="mvnp-header-pill" id="mvnp-btn-settings" type="button" title="Cài đặt số ô chuyển & TK công nợ">⚙ TK 1388</button>
-        <button class="mvnp-icon-btn" id="mvnp-btn-expand" type="button" title="Mở rộng / Thu hẹp chiều ngang cửa sổ">⬌</button>
-        <button class="mvnp-icon-btn" id="mvnp-btn-minimize" title="Thu gọn thành bong bóng nổi">—</button>
+        <button class="mvnp-icon-btn" id="mvnp-btn-history" type="button" title="Lịch sử phương án đã lưu theo từng ngày">
+          ${svgIcon('mvnp-i-cal')}
+          <span class="mvnp-badge-count" id="mvnp-hist-count">0</span>
+        </button>
+        <button class="mvnp-icon-btn" id="mvnp-btn-settings" type="button" title="Cài đặt &amp; Công cụ hỗ trợ (TK 1388)">
+          ${svgIcon('mvnp-i-gear')}
+        </button>
+        <button class="mvnp-icon-btn" id="mvnp-btn-expand" type="button" title="Mở rộng 2 cột (760px)">
+          ${svgIcon('mvnp-i-expand')}
+        </button>
+        <button class="mvnp-icon-btn" id="mvnp-btn-minimize" type="button" title="Thu gọn thành nút nổi">
+          ${svgIcon('mvnp-i-min')}
+        </button>
       </div>
     </div>
 
     <div class="mvnp-mode-tabs">
-      <button type="button" id="mvnp-tab-single" class="mvnp-mode-tab active">⚡ 1 ngày</button>
-      <button type="button" id="mvnp-tab-batch" class="mvnp-mode-tab">📋 Theo danh sách</button>
-    </div>
-
-    <div class="mvnp-shared-drawers">
-      <div class="mvnp-settings-drawer" id="mvnp-settings-drawer">
-        <div class="mvnp-row" style="justify-content:space-between;width:100%;">
-          <label style="display:flex;align-items:center;gap:5px;">
-            Tối đa ô:
-            <input id="mvnp-max-changes" class="mvnp-input-small" type="number" min="1" max="20" value="10" />
-          </label>
-          <label style="display:flex;align-items:center;gap:5px;">
-            TK công nợ:
-            <input id="mvnp-debt-acc" class="mvnp-input-small" type="text" value="1388" />
-          </label>
-        </div>
-      </div>
-
-      <div class="mvnp-history-drawer" id="mvnp-history-drawer"></div>
-      <div id="mvnp-update-box" style="display:none;"></div>
-    </div>
-
-    <div class="mvnp-main-grid">
-      <div class="mvnp-top-section" id="mvnp-single-top">
-      <div id="mvnp-batch-live-bar" style="display:none;"></div>
-      <div class="mvnp-row">
-        <input
-          id="mvnp-target-input"
-          class="mvnp-input"
-          type="text"
-          inputmode="decimal"
-          placeholder="Tổng VNPay cuối ngày (VD: 2.833.025)"
-          autocomplete="off"
-        />
-        <button id="mvnp-btn-solve" class="mvnp-btn mvnp-btn-primary" type="button">Tìm ngay</button>
-      </div>
-
-      <div id="mvnp-pinned-box" style="display:none;"></div>
-      <div id="mvnp-locked-box" style="display:none;"></div>
-      <div id="mvnp-status-box"></div>
-      <div id="mvnp-resume-box" style="display:none;"></div>
-      <div id="mvnp-summary-box"></div>
-    </div>
-
-    <div class="mvnp-mid-section" id="mvnp-mid-section" style="display:none;">
-      <div id="mvnp-solutions-box"></div>
-      <div id="mvnp-list-box"></div>
-    </div>
-
-    <div class="mvnp-batch-view" id="mvnp-batch-view" style="display:none;">
-      <input type="file" id="mvnp-batch-file" accept=".xlsx,.csv,.tsv,.txt" style="display:none;" />
-      <div class="mvnp-row" style="gap:5px;">
-        <button id="mvnp-batch-btn-upload" class="mvnp-btn mvnp-btn-primary" type="button" style="flex:1;">
-          📂 Tải Excel (.xlsx / .csv)
+      <div class="mvnp-seg-ctrl">
+        <button type="button" id="mvnp-tab-single" class="mvnp-mode-tab active">
+          ${svgIcon('mvnp-i-bolt', 'sm')}
+          <span>Một ngày</span>
         </button>
-        <button id="mvnp-batch-btn-paste-toggle" class="mvnp-btn mvnp-btn-secondary" type="button" title="Dán trực tiếp bảng copy từ Excel">
-          📋 Dán bảng
+        <button type="button" id="mvnp-tab-batch" class="mvnp-mode-tab">
+          ${svgIcon('mvnp-i-list', 'sm')}
+          <span>Nhiều ngày</span>
         </button>
       </div>
-
-      <div id="mvnp-batch-paste-box" style="display:none;flex-direction:column;gap:5px;">
-        <textarea id="mvnp-batch-paste-input" class="mvnp-batch-paste" placeholder="Copy các dòng từ Excel (gồm cột Ngày & Mục tiêu) rồi Ctrl+V vào đây..."></textarea>
-        <button id="mvnp-batch-btn-parse-paste" class="mvnp-btn mvnp-btn-primary mvnp-btn-xs" type="button">
-          Phân tích dữ liệu đã dán
-        </button>
-      </div>
-
-      <div id="mvnp-batch-status"></div>
-
-      <div id="mvnp-batch-cfg" class="mvnp-batch-cfg" style="display:none;">
-        <div id="mvnp-batch-sheet-row" class="mvnp-batch-field" style="display:none;">
-          <label>Trang tính (Sheet)</label>
-          <select id="mvnp-batch-sheet" class="mvnp-batch-select"></select>
-        </div>
-        <div class="mvnp-batch-grid">
-          <div class="mvnp-batch-field">
-            <label>Cột Ngày</label>
-            <select id="mvnp-batch-col-date" class="mvnp-batch-select"></select>
-          </div>
-          <div class="mvnp-batch-field">
-            <label>Cột Mục tiêu Chưa TT</label>
-            <select id="mvnp-batch-col-target" class="mvnp-batch-select"></select>
-          </div>
-          <div class="mvnp-batch-field">
-            <label>Cột ghi chú "ok" (bỏ qua)</label>
-            <select id="mvnp-batch-col-status" class="mvnp-batch-select"></select>
-          </div>
-          <div class="mvnp-batch-field">
-            <label>Định dạng ngày chữ</label>
-            <select id="mvnp-batch-date-order" class="mvnp-batch-select">
-              <option value="MDY">M/D/YYYY (Mỹ - 7/13/2026)</option>
-              <option value="DMY">D/M/YYYY (Việt - 13/07/2026)</option>
-            </select>
-          </div>
-        </div>
-      </div>
-
-      <div id="mvnp-batch-run-opts" class="mvnp-batch-cfg">
-        <div class="mvnp-row" style="justify-content:space-between;flex-wrap:wrap;gap:6px;">
-          <label style="display:flex;align-items:center;gap:4px;font-weight:600;color:#334155;">
-            Lệch ≤
-            <input id="mvnp-batch-tol" class="mvnp-input-small" type="number" min="0" step="100" value="0" style="width:72px;" />
-            đ
-          </label>
-          <label class="mvnp-checkbox-row" style="font-size:11px;">
-            <input id="mvnp-batch-check-only" type="checkbox" />
-            <span>Chỉ đối chiếu (không sửa)</span>
-          </label>
-        </div>
-        <label class="mvnp-checkbox-row" style="font-size:11px;">
-          <input id="mvnp-batch-auto-view" type="checkbox" checked />
-          <span>👁 Tự mở tab <strong>1 ngày</strong> để xem &amp; theo dõi thao tác trực tiếp</span>
-        </label>
-      </div>
-
-      <div id="mvnp-batch-queue-wrap" style="display:none;flex-direction:column;gap:5px;">
-        <div class="mvnp-batch-toolbar">
-          <span id="mvnp-batch-count-lbl"><strong>0 ngày</strong></span>
-          <div class="mvnp-row" style="gap:3px;">
-            <button type="button" id="mvnp-batch-sel-pending" class="mvnp-btn mvnp-btn-secondary mvnp-btn-xs">Chưa OK</button>
-            <button type="button" id="mvnp-batch-sel-all" class="mvnp-btn mvnp-btn-secondary mvnp-btn-xs">Tất cả</button>
-            <button type="button" id="mvnp-batch-sel-none" class="mvnp-btn mvnp-btn-secondary mvnp-btn-xs">Bỏ chọn</button>
-            <button type="button" id="mvnp-batch-clear" class="mvnp-btn mvnp-btn-danger mvnp-btn-xs" title="Xóa toàn bộ dữ liệu danh sách đã lưu">🗑 Xóa</button>
-          </div>
-        </div>
-        <div class="mvnp-batch-range-bar">
-          <select id="mvnp-batch-month" class="mvnp-batch-select" style="width:94px;font-size:11px;padding:2px 4px;" title="Chọn nhanh theo tháng">
-            <option value="">Tháng...</option>
-          </select>
-          <input id="mvnp-batch-from" class="mvnp-batch-date-input" type="text" placeholder="Từ DD/MM" title="Ví dụ: 14/07 hoặc 14/07/2026" />
-          <span style="color:#64748b;font-size:10px;">→</span>
-          <input id="mvnp-batch-to" class="mvnp-batch-date-input" type="text" placeholder="Đến DD/MM" title="Ví dụ: 31/07 hoặc 31/07/2026" />
-          <button type="button" id="mvnp-batch-sel-range" class="mvnp-btn mvnp-btn-secondary mvnp-btn-xs" title="Chỉ chọn các ngày trong khoảng Từ → Đến">✓ Chọn</button>
-          <label style="display:flex;align-items:center;gap:3px;font-size:10.5px;color:#334155;cursor:pointer;" title="Bỏ qua ngày đã ghi ok hoặc đã khớp">
-            <input id="mvnp-batch-skip-ok" type="checkbox" checked />
-            <span>Trừ &quot;ok&quot;</span>
-          </label>
-        </div>
-        <div class="mvnp-batch-hint">Mẹo: Chọn Tháng / Từ–Đến, hoặc giữ <strong>Shift + Click</strong> để chọn cả đoạn.</div>
-        <div id="mvnp-batch-list" class="mvnp-batch-list"></div>
-      </div>
-
-      <div id="mvnp-batch-actions" style="display:none;flex-direction:column;gap:5px;">
-        <div class="mvnp-row" style="gap:5px;">
-          <button id="mvnp-batch-btn-run" class="mvnp-btn mvnp-btn-warning" type="button" style="flex:1;">
-            ⚡ Chạy danh sách (0 ngày)
-          </button>
-          <button id="mvnp-batch-btn-stop" class="mvnp-btn mvnp-btn-danger" type="button" disabled>
-            🛑 Dừng
-          </button>
-        </div>
-      </div>
-
-      <button id="mvnp-batch-btn-export" class="mvnp-btn mvnp-btn-info" type="button" style="display:none;">
-        📊 Xuất báo cáo Excel (.xlsx)
-      </button>
     </div>
 
+    <div id="mvnp-update-box" style="display:none;"></div>
+
+    <div class="mvnp-body-wrap">
+      <div class="mvnp-main-grid">
+        <div class="mvnp-top-section" id="mvnp-single-top">
+          <div id="mvnp-batch-live-bar" style="display:none;"></div>
+          <div id="mvnp-resume-box" style="display:none;"></div>
+
+          <div class="mvnp-card">
+            <div class="mvnp-card-title">Tổng VNPay cuối ngày</div>
+            <div class="mvnp-row">
+              <input
+                id="mvnp-target-input"
+                class="mvnp-input"
+                type="text"
+                inputmode="decimal"
+                placeholder="VD: 2.833.025"
+                autocomplete="off"
+              />
+              <button id="mvnp-btn-solve" class="mvnp-btn mvnp-btn-primary" type="button" style="height:36px;">Tìm phương án</button>
+            </div>
+          </div>
+
+          <div id="mvnp-pinned-box" style="display:none;"></div>
+          <div id="mvnp-locked-box" style="display:none;"></div>
+          <div id="mvnp-status-box"></div>
+          <div id="mvnp-summary-box"></div>
+        </div>
+
+        <div class="mvnp-mid-section" id="mvnp-mid-section" style="display:none;">
+          <div id="mvnp-solutions-box"></div>
+          <div id="mvnp-list-box"></div>
+        </div>
+
+        <div class="mvnp-batch-view" id="mvnp-batch-view" style="display:none;">
+          <input type="file" id="mvnp-batch-file" accept=".xlsx,.csv,.tsv,.txt" style="display:none;" />
+
+          <div id="mvnp-batch-stepper" class="mvnp-stepper">
+            <div class="mvnp-step-item active" data-step="1"><span class="mvnp-step-num">1</span><span>Nạp dữ liệu</span></div>
+            <div class="mvnp-step-line"></div>
+            <div class="mvnp-step-item" data-step="2"><span class="mvnp-step-num">2</span><span>Chọn ngày</span></div>
+            <div class="mvnp-step-line"></div>
+            <div class="mvnp-step-item" data-step="3"><span class="mvnp-step-num">3</span><span>Tùy chọn</span></div>
+          </div>
+
+          <div class="mvnp-card">
+            <div class="mvnp-card-title">
+              <span>1. Nạp dữ liệu</span>
+              <button type="button" id="mvnp-batch-toggle-cols" class="mvnp-link-btn" style="display:none;">Chỉnh cột</button>
+            </div>
+            <div class="mvnp-row" style="gap:6px;">
+              <button id="mvnp-batch-btn-upload" class="mvnp-btn mvnp-btn-primary" type="button" style="flex:1;">
+                ${svgIcon('mvnp-i-upload', 'sm')}
+                <span>Tải Excel / CSV</span>
+              </button>
+              <button id="mvnp-batch-btn-paste-toggle" class="mvnp-btn mvnp-btn-secondary" type="button" style="flex:1;" title="Dán trực tiếp bảng copy từ Excel">
+                ${svgIcon('mvnp-i-clip', 'sm')}
+                <span>Dán từ Excel</span>
+              </button>
+            </div>
+
+            <div id="mvnp-batch-paste-box" style="display:none;flex-direction:column;gap:6px;">
+              <textarea id="mvnp-batch-paste-input" class="mvnp-batch-paste" placeholder="Copy các dòng từ Excel (gồm cột Ngày &amp; Mục tiêu) rồi Ctrl+V vào đây..."></textarea>
+              <button id="mvnp-batch-btn-parse-paste" class="mvnp-btn mvnp-btn-primary mvnp-btn-xs" type="button">
+                Phân tích dữ liệu đã dán
+              </button>
+            </div>
+
+            <div id="mvnp-batch-cfg" style="display:none;flex-direction:column;gap:8px;">
+              <div id="mvnp-batch-sheet-row" class="mvnp-batch-field" style="display:none;">
+                <label>Trang tính (Sheet)</label>
+                <select id="mvnp-batch-sheet" class="mvnp-batch-select"></select>
+              </div>
+              <div class="mvnp-batch-grid">
+                <div class="mvnp-batch-field">
+                  <label>Cột Ngày</label>
+                  <select id="mvnp-batch-col-date" class="mvnp-batch-select"></select>
+                </div>
+                <div class="mvnp-batch-field">
+                  <label>Cột Mục tiêu Chưa TT</label>
+                  <select id="mvnp-batch-col-target" class="mvnp-batch-select"></select>
+                </div>
+                <div class="mvnp-batch-field">
+                  <label>Cột ghi chú &quot;ok&quot; (bỏ qua)</label>
+                  <select id="mvnp-batch-col-status" class="mvnp-batch-select"></select>
+                </div>
+                <div class="mvnp-batch-field">
+                  <label>Định dạng ngày chữ</label>
+                  <select id="mvnp-batch-date-order" class="mvnp-batch-select">
+                    <option value="MDY">M/D/YYYY (Mỹ - 7/13/2026)</option>
+                    <option value="DMY">D/M/YYYY (Việt - 13/07/2026)</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div id="mvnp-batch-status"></div>
+
+          <div id="mvnp-batch-queue-wrap" class="mvnp-card" style="display:none;">
+            <div class="mvnp-batch-toolbar">
+              <span id="mvnp-batch-count-lbl"><strong>0 ngày</strong></span>
+              <div class="mvnp-row" style="gap:4px;">
+                <button type="button" id="mvnp-batch-sel-pending" class="mvnp-btn mvnp-btn-secondary mvnp-btn-xs">Chưa OK</button>
+                <button type="button" id="mvnp-batch-sel-all" class="mvnp-btn mvnp-btn-secondary mvnp-btn-xs">Tất cả</button>
+                <button type="button" id="mvnp-batch-sel-none" class="mvnp-btn mvnp-btn-secondary mvnp-btn-xs">Bỏ chọn</button>
+                <button type="button" id="mvnp-batch-clear" class="mvnp-icon-btn" style="width:24px;height:24px;color:#dc2626;" title="Xóa toàn bộ dữ liệu danh sách đã lưu">
+                  ${svgIcon('mvnp-i-trash', 'sm')}
+                </button>
+              </div>
+            </div>
+            <div class="mvnp-batch-range-bar">
+              <select id="mvnp-batch-month" class="mvnp-batch-select" style="width:94px;" title="Chọn nhanh theo tháng">
+                <option value="">Tháng...</option>
+              </select>
+              <input id="mvnp-batch-from" class="mvnp-batch-date-input" type="text" placeholder="Từ DD/MM" title="Ví dụ: 14/07 hoặc 14/07/2026" />
+              <span style="color:#64748b;font-size:11px;">→</span>
+              <input id="mvnp-batch-to" class="mvnp-batch-date-input" type="text" placeholder="Đến DD/MM" title="Ví dụ: 31/07 hoặc 31/07/2026" />
+              <button type="button" id="mvnp-batch-sel-range" class="mvnp-btn mvnp-btn-secondary mvnp-btn-xs" title="Chỉ chọn các ngày trong khoảng Từ → Đến">Chọn</button>
+              <label style="display:flex;align-items:center;gap:4px;font-size:11px;color:#334155;cursor:pointer;" title="Bỏ qua ngày đã ghi ok hoặc đã khớp">
+                <input id="mvnp-batch-skip-ok" type="checkbox" checked />
+                <span>Trừ &quot;ok&quot;</span>
+              </label>
+            </div>
+            <div class="mvnp-batch-hint">Mẹo: Chọn Tháng / Từ–Đến, hoặc giữ <strong>Shift + Click</strong> để chọn cả đoạn.</div>
+            <div id="mvnp-batch-list" class="mvnp-batch-list"></div>
+          </div>
+
+          <div id="mvnp-batch-run-opts" class="mvnp-card">
+            <div class="mvnp-card-title">3. Tùy chọn chạy</div>
+            <div class="mvnp-row-between">
+              <span style="font-size:12.5px;">Lệch cho phép ≤</span>
+              <div class="mvnp-row" style="gap:4px;">
+                <input id="mvnp-batch-tol" class="mvnp-input-small" type="number" min="0" step="100" value="0" />
+                <span style="font-size:12px;color:#64748b;">đ</span>
+              </div>
+            </div>
+            <label class="mvnp-switch-wrap">
+              <input id="mvnp-batch-check-only" class="mvnp-switch-input" type="checkbox" />
+              <span class="mvnp-switch"></span>
+              <span>Chỉ đối chiếu (không sửa phiếu)</span>
+            </label>
+            <label class="mvnp-switch-wrap">
+              <input id="mvnp-batch-auto-view" class="mvnp-switch-input" type="checkbox" checked />
+              <span class="mvnp-switch"></span>
+              <span>Tự mở tab Một ngày để theo dõi</span>
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <!-- Overlay Drawer: Cài đặt -->
+      <div class="mvnp-drawer" id="mvnp-settings-drawer">
+        <div class="mvnp-drawer-head">
+          <span>Cài đặt</span>
+          <button type="button" class="mvnp-icon-btn" id="mvnp-btn-close-settings" title="Đóng">${svgIcon('mvnp-i-close')}</button>
+        </div>
+        <div class="mvnp-drawer-body">
+          <div class="mvnp-card">
+            <div class="mvnp-card-title">Đối chiếu</div>
+            <div class="mvnp-row-between">
+              <span>Tối đa ô chuyển</span>
+              <input id="mvnp-max-changes" class="mvnp-input-small" type="number" min="1" max="20" value="10" />
+            </div>
+            <div class="mvnp-row-between">
+              <span>TK công nợ mặc định</span>
+              <input id="mvnp-debt-acc" class="mvnp-input-small" type="text" value="1388" />
+            </div>
+          </div>
+
+          <div class="mvnp-card">
+            <div class="mvnp-card-title">Gửi lỗi ẩn danh</div>
+            <label class="mvnp-switch-wrap">
+              <input id="mvnp-tel-enabled" class="mvnp-switch-input" type="checkbox" checked />
+              <span class="mvnp-switch"></span>
+              <span>Tự gửi lỗi &amp; tóm tắt lần chạy (ẩn danh)</span>
+            </label>
+            <div style="font-size:11.5px;color:#64748b;">Trạng thái: <strong id="mvnp-tel-status">Đang kiểm tra...</strong></div>
+          </div>
+
+          <div class="mvnp-card">
+            <div class="mvnp-card-title">Công cụ hỗ trợ</div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+              <button id="mvnp-btn-clear-hl" class="mvnp-btn mvnp-btn-secondary mvnp-btn-xs" type="button" style="height:30px;">Xóa màu bảng</button>
+              <button id="mvnp-btn-copy-res" class="mvnp-btn mvnp-btn-secondary mvnp-btn-xs" type="button" style="height:30px;">Copy kết quả</button>
+              <button id="mvnp-btn-record" class="mvnp-btn mvnp-btn-rec mvnp-btn-xs" type="button" style="height:30px;" title="Ghi lại các bước thao tác tay trên MISA (ẩn danh) để tinh chỉnh tool">Record thao tác</button>
+              <button id="mvnp-btn-debug-dom" class="mvnp-btn mvnp-btn-secondary mvnp-btn-xs" type="button" style="height:30px;" title="Copy cấu trúc nút/bảng hiện tại trên màn hình MISA">Copy DOM</button>
+            </div>
+          </div>
+
+          <div class="mvnp-card">
+            <div class="mvnp-card-title">Phiên bản</div>
+            <div class="mvnp-row-between">
+              <span>MISA VNPay Auto <strong>v${esc(EXT_VERSION)}</strong></span>
+              <button id="mvnp-btn-check-upd" class="mvnp-btn mvnp-btn-secondary mvnp-btn-xs" type="button">Kiểm tra cập nhật</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Overlay Drawer: Lịch sử -->
+      <div class="mvnp-drawer" id="mvnp-history-drawer">
+        <div class="mvnp-drawer-head">
+          <span>Lịch sử đã lưu</span>
+          <button type="button" class="mvnp-icon-btn" id="mvnp-btn-close-history" title="Đóng">${svgIcon('mvnp-i-close')}</button>
+        </div>
+        <div id="mvnp-history-body" class="mvnp-drawer-body"></div>
+      </div>
+    </div>
+
+    <!-- Sticky Bottom Dock -->
     <div class="mvnp-dock-section" id="mvnp-dock-section" style="display:none;">
       <div class="mvnp-options" id="mvnp-auto-controls" style="display:none;">
-        <label class="mvnp-checkbox-row">
-          <input id="mvnp-autosave" type="checkbox" />
-          <span><strong>Tự bấm Cất, Ghi sổ & Đóng</strong> (Tắt = dừng trước Cất)</span>
-        </label>
-        <div class="mvnp-row">
-          <button id="mvnp-btn-run-all" class="mvnp-btn mvnp-btn-warning" type="button" style="flex:1;">
-            ⚡ Chạy tự động các phiếu đã chọn
-          </button>
-          <button id="mvnp-btn-stop" class="mvnp-btn mvnp-btn-danger" type="button" disabled>
-            🛑 Dừng (ESC)
-          </button>
+        <div class="mvnp-row-between">
+          <label class="mvnp-switch-wrap">
+            <input id="mvnp-autosave" class="mvnp-switch-input" type="checkbox" />
+            <span class="mvnp-switch"></span>
+            <span>Tự Cất &amp; Ghi sổ</span>
+          </label>
+          <div class="mvnp-row" style="gap:6px;">
+            <button id="mvnp-btn-run-all" class="mvnp-btn mvnp-btn-warning" type="button">
+              Điền thử phiếu đầu (An toàn)
+            </button>
+            <button id="mvnp-btn-stop" class="mvnp-btn mvnp-btn-danger" type="button" disabled title="Dừng (ESC)">
+              Dừng
+            </button>
+          </div>
         </div>
       </div>
 
-      <div id="mvnp-log-wrap" style="display:none;">
-        <div class="mvnp-row" style="gap:4px;">
-          <button id="mvnp-log-toggle" class="mvnp-log-toggle" type="button" style="flex:1;">
-            <span id="mvnp-log-title">▸ Nhật ký (0)</span>
-            <span style="font-size:10px;opacity:0.8;">Mở/thu</span>
+      <div id="mvnp-batch-actions" class="mvnp-batch-actions" style="display:none;">
+        <div class="mvnp-row-between">
+          <button id="mvnp-batch-btn-export" class="mvnp-btn mvnp-btn-info mvnp-btn-xs" type="button" style="display:none;height:32px;">
+            Xuất báo cáo
           </button>
-          <button id="mvnp-btn-copy-log" class="mvnp-btn mvnp-btn-secondary mvnp-btn-xs" type="button" title="Copy toàn bộ nội dung Nhật ký vào Clipboard">
-            Copy Log
+          <div class="mvnp-row" style="gap:6px;margin-left:auto;">
+            <button id="mvnp-batch-btn-run" class="mvnp-btn mvnp-btn-warning" type="button">
+              Chạy 0 ngày
+            </button>
+            <button id="mvnp-batch-btn-stop" class="mvnp-btn mvnp-btn-danger" type="button" disabled title="Dừng (ESC)">
+              Dừng
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div id="mvnp-log-wrap" class="mvnp-log-bar" style="display:none;">
+        <div class="mvnp-log-head">
+          <button id="mvnp-log-toggle" class="mvnp-log-toggle" type="button">
+            ${svgIcon('mvnp-i-term', 'sm')}
+            <span id="mvnp-log-title">Nhật ký (0)</span>
+            ${svgIcon('mvnp-i-chev', 'sm mvnp-chev')}
           </button>
-          <button id="mvnp-btn-clear-log" class="mvnp-btn mvnp-btn-secondary mvnp-btn-xs" type="button" title="Xóa lịch sử Nhật ký đã lưu">
-            Xóa log
-          </button>
+          <div class="mvnp-row" style="gap:4px;">
+            <button id="mvnp-btn-copy-log" class="mvnp-btn mvnp-btn-secondary mvnp-btn-xs" type="button" title="Copy toàn bộ nội dung Nhật ký vào Clipboard">Copy</button>
+            <button id="mvnp-btn-clear-log" class="mvnp-btn mvnp-btn-secondary mvnp-btn-xs" type="button" title="Xóa lịch sử Nhật ký đã lưu">Xóa</button>
+          </div>
         </div>
         <div id="mvnp-log-box" class="mvnp-log" style="display:none;"></div>
-      </div>
-    </div>
-    </div>
-
-    <div class="mvnp-footer-tools">
-      <div class="mvnp-row" style="gap:4px;">
-        <button id="mvnp-btn-clear-hl" class="mvnp-btn mvnp-btn-secondary mvnp-btn-xs" type="button">
-          Xóa màu
-        </button>
-        <button id="mvnp-btn-copy-res" class="mvnp-btn mvnp-btn-secondary mvnp-btn-xs" type="button">
-          Copy KQ
-        </button>
-      </div>
-      <div class="mvnp-row" style="gap:4px;">
-        <button
-          id="mvnp-btn-record"
-          class="mvnp-btn mvnp-btn-rec mvnp-btn-xs"
-          type="button"
-          title="Bấm để ghi lại các bước thao tác tay của bạn trên MISA (không lấy tên KH/số tiền) rồi gửi lại để tinh chỉnh tool chuẩn 100%"
-        >
-          🔴 Record
-        </button>
-        <button
-          id="mvnp-btn-debug-dom"
-          class="mvnp-btn mvnp-btn-secondary mvnp-btn-xs"
-          type="button"
-          title="Copy cấu trúc nút/bảng hiện tại trên màn hình MISA"
-        >
-          DOM
-        </button>
       </div>
     </div>
   `;
@@ -417,15 +505,24 @@
 
   const elTarget = panel.querySelector('#mvnp-target-input');
   const elBtnHistory = panel.querySelector('#mvnp-btn-history');
+  const elHistCount = panel.querySelector('#mvnp-hist-count');
   const elHistoryDrawer = panel.querySelector('#mvnp-history-drawer');
+  const elHistoryBody = panel.querySelector('#mvnp-history-body');
+  const elBtnCloseHistory = panel.querySelector('#mvnp-btn-close-history');
   const elUpdateBox = panel.querySelector('#mvnp-update-box');
   const elPinnedBox = panel.querySelector('#mvnp-pinned-box');
   const elLockedBox = panel.querySelector('#mvnp-locked-box');
   const elSettingsDrawer = panel.querySelector('#mvnp-settings-drawer');
+  const elBtnCloseSettings = panel.querySelector('#mvnp-btn-close-settings');
   const elBtnSettings = panel.querySelector('#mvnp-btn-settings');
   const elBtnExpand = panel.querySelector('#mvnp-btn-expand');
   const elMaxChanges = panel.querySelector('#mvnp-max-changes');
   const elDebtAcc = panel.querySelector('#mvnp-debt-acc');
+  const elTelEnabled = panel.querySelector('#mvnp-tel-enabled');
+  const elTelStatus = panel.querySelector('#mvnp-tel-status');
+  const elBtnCheckUpd = panel.querySelector('#mvnp-btn-check-upd');
+  const elBatchToggleCols = panel.querySelector('#mvnp-batch-toggle-cols');
+  const elBatchStepper = panel.querySelector('#mvnp-batch-stepper');
   const elBtnSolve = panel.querySelector('#mvnp-btn-solve');
   const elStatus = panel.querySelector('#mvnp-status-box');
   const elResume = panel.querySelector('#mvnp-resume-box');
@@ -452,22 +549,29 @@
 
   function syncSettingsBadge() {
     const acc = (elDebtAcc.value || '1388').trim() || '1388';
-    elBtnSettings.textContent = `⚙ TK ${acc}`;
+    elBtnSettings.title = `Cài đặt & Công cụ hỗ trợ (TK ${acc})`;
   }
 
   function syncDockVisibility() {
     const isBatchTab = elTabBatch.classList.contains('active');
     const hasAuto = !isBatchTab && elAutoControls.style.display !== 'none';
+    const hasBatchBar =
+      isBatchTab && (elBatchActions.style.display !== 'none' || elBatchBtnExport.style.display !== 'none');
     const hasLog = elLogWrap.style.display !== 'none';
-    elAutoControls.style.visibility = isBatchTab ? 'hidden' : 'visible';
-    if (isBatchTab) elAutoControls.style.display = 'none';
-    elDockSection.style.display = hasAuto || hasLog ? 'flex' : 'none';
+    if (isBatchTab) {
+      elAutoControls.style.display = 'none';
+    } else {
+      elBatchActions.style.display = 'none';
+      elBatchBtnExport.style.display = 'none';
+    }
+    elDockSection.style.display = hasAuto || hasBatchBar || hasLog ? 'flex' : 'none';
   }
 
   function setLogExpanded(open) {
     logExpanded = Boolean(open);
     elLog.style.display = logExpanded ? 'block' : 'none';
-    elLogTitle.textContent = `${logExpanded ? '▾' : '▸'} Nhật ký (${state.logs.length})`;
+    elLogToggle.classList.toggle('open', logExpanded);
+    elLogTitle.textContent = `Nhật ký (${state.logs.length})`;
     if (logExpanded) {
       elLog.scrollTop = elLog.scrollHeight;
     }
@@ -1010,18 +1114,19 @@
       return tb.localeCompare(ta);
     });
 
-    elBtnHistory.textContent = `📅 ${keys.length}`;
+    if (elHistCount) elHistCount.textContent = String(keys.length);
+    if (!elHistoryBody) return;
 
     if (keys.length === 0) {
-      elHistoryDrawer.innerHTML =
-        '<div style="font-size:11px;color:#64748b;text-align:center;padding:4px;">Chưa có ngày nào được lưu. Bấm "Tìm ngay" để tự lưu theo ngày.</div>';
+      elHistoryBody.innerHTML =
+        '<div style="font-size:12px;color:#64748b;text-align:center;padding:12px;">Chưa có ngày nào được lưu. Bấm "Tìm phương án" để tự lưu theo ngày.</div>';
       return;
     }
 
-    elHistoryDrawer.innerHTML = `
-      <div style="display:flex;justify-content:space-between;align-items:center;font-size:11px;color:#475569;font-weight:600;">
-        <span>Phương án đã lưu theo ngày (${keys.length})</span>
-        <button id="mvnp-btn-clear-all-hist" class="mvnp-btn mvnp-btn-secondary mvnp-btn-xs" type="button" style="padding:1px 6px;font-size:10px;">
+    elHistoryBody.innerHTML = `
+      <div class="mvnp-row-between" style="font-size:11.5px;color:#475569;font-weight:600;">
+        <span>Phương án đã lưu (${keys.length} ngày)</span>
+        <button id="mvnp-btn-clear-all-hist" class="mvnp-btn mvnp-btn-secondary mvnp-btn-xs" type="button">
           Xóa hết
         </button>
       </div>
@@ -1034,14 +1139,14 @@
           return `
             <div class="mvnp-history-item ${isActive ? 'active' : ''}">
               <div style="min-width:0;">
-                <div><strong>${esc(dk)}</strong> • ${esc(solver.formatMoneyVND(p.target))}</div>
-                <div style="font-size:10px;color:#64748b;">
+                <div><strong>${esc(dk)}</strong> · <span class="mvnp-num">${esc(solver.formatMoneyVND(p.target))}</span></div>
+                <div style="font-size:11px;color:#64748b;">
                   ${total === 0 ? 'Khớp sẵn' : `Đã xong ${done}/${total} phiếu`}
                 </div>
               </div>
               <div class="mvnp-row" style="gap:4px;">
-                <button type="button" class="mvnp-btn mvnp-btn-primary mvnp-btn-xs mvnp-hist-load" data-dk="${esc(dk)}">Nạp</button>
-                <button type="button" class="mvnp-btn mvnp-btn-secondary mvnp-btn-xs mvnp-hist-del" data-dk="${esc(dk)}" title="Xóa lịch sử ngày này">✕</button>
+                <button type="button" class="mvnp-btn mvnp-btn-primary mvnp-btn-xs mvnp-hist-load" data-dk="${esc(dk)}">Mở lại</button>
+                <button type="button" class="mvnp-icon-btn mvnp-hist-del" data-dk="${esc(dk)}" title="Xóa lịch sử ngày này" style="width:24px;height:24px;color:#dc2626;">${svgIcon('mvnp-i-trash', 'sm')}</button>
               </div>
             </div>
           `;
@@ -1049,7 +1154,7 @@
         .join('')}
     `;
 
-    const clearAllBtn = elHistoryDrawer.querySelector('#mvnp-btn-clear-all-hist');
+    const clearAllBtn = elHistoryBody.querySelector('#mvnp-btn-clear-all-hist');
     if (clearAllBtn) {
       clearAllBtn.addEventListener('click', () => {
         state.datePlans = {};
@@ -1060,7 +1165,7 @@
       });
     }
 
-    elHistoryDrawer.querySelectorAll('.mvnp-hist-load').forEach((btn) => {
+    elHistoryBody.querySelectorAll('.mvnp-hist-load').forEach((btn) => {
       btn.addEventListener('click', () => {
         const dk = btn.getAttribute('data-dk');
         const plan = state.datePlans[dk];
@@ -1069,18 +1174,19 @@
         const liveRows = peek.ok && peek.dateKey === dk ? peek.visibleRows : [];
         const stats = applySavedPlan(plan, liveRows, false, null);
         elHistoryDrawer.classList.remove('open');
+        elBtnHistory.classList.remove('active');
         setStatus(
           'info',
-          `📌 Đã nạp phương án ngày <strong>${esc(dk)}</strong> (${stats.doneCount}/${stats.totalCount} xong, còn ${stats.pendingCount} phiếu). Bấm <strong>Tìm ngay</strong> khi đang lọc ngày ${esc(dk)} để đối chiếu đủ toàn bảng.`
+          `📌 Đã nạp phương án ngày <strong>${esc(dk)}</strong> (${stats.doneCount}/${stats.totalCount} xong, còn ${stats.pendingCount} phiếu). Bấm <strong>Tìm phương án</strong> khi đang lọc ngày ${esc(dk)} để đối chiếu đủ toàn bảng.`
         );
       });
     });
 
-    elHistoryDrawer.querySelectorAll('.mvnp-hist-del').forEach((btn) => {
+    elHistoryBody.querySelectorAll('.mvnp-hist-del').forEach((btn) => {
       btn.addEventListener('click', () => {
         const dk = btn.getAttribute('data-dk');
         deleteDatePlan(dk);
-        setStatus('info', `🗑 Đã xóa phương án lưu ngày <strong>${esc(dk)}</strong>. Lần bấm "Tìm ngay" tới sẽ tìm lại từ đầu.`);
+        setStatus('info', `🗑 Đã xóa phương án lưu ngày <strong>${esc(dk)}</strong>. Lần bấm "Tìm phương án" tới sẽ tìm lại từ đầu.`);
       });
     });
   }
@@ -1101,42 +1207,45 @@
   }
 
   function showUpdateBannerIfNewer(meta) {
-    if (!meta || !meta.version) return;
-    if (compareSemver(meta.version, EXT_VERSION) <= 0) return;
-    const url = meta.pageUrl || 'https://infoluka02.github.io/misa-vnpay-auto/';
-    elUpdateBox.style.display = 'block';
-    elUpdateBox.innerHTML = `
-      <div class="mvnp-update-banner">
-        <span>🔔 Có bản mới v${esc(meta.version)} (hiện tại v${esc(EXT_VERSION)})</span>
-        <a href="${esc(url)}" target="_blank" rel="noopener noreferrer">Cập nhật ↗</a>
-      </div>
-    `;
-    if (!launcher.innerHTML.includes('🔔')) {
-      launcher.innerHTML = '<span>⚡</span><span>VNPay Đối chiếu 🔔</span>';
+    if (meta && meta.version && compareSemver(meta.version, EXT_VERSION) > 0) {
+      const url = meta.pageUrl || 'https://infoluka02.github.io/misa-vnpay-auto/';
+      elUpdateBox.style.display = 'block';
+      elUpdateBox.innerHTML = `
+        <div class="mvnp-update-banner">
+          <span>Có bản mới v${esc(meta.version)} (hiện tại v${esc(EXT_VERSION)})</span>
+          <a href="${esc(url)}" target="_blank" rel="noopener noreferrer">Cập nhật ↗</a>
+        </div>
+      `;
+      launcher.classList.add('has-update');
+      launcher.title = `Có bản mới v${meta.version} — bấm để mở`;
+      return true;
     }
+    return false;
   }
 
-  async function checkForOnlineUpdate() {
+  async function checkForOnlineUpdate(force) {
     try {
-      const cachedRaw = sessionStorage.getItem(UPDATE_CACHE_KEY);
-      if (cachedRaw) {
-        const cached = JSON.parse(cachedRaw);
-        if (cached && Date.now() - cached.checkedAt < 15 * 60 * 1000) {
-          showUpdateBannerIfNewer(cached.meta);
-          return;
+      if (!force) {
+        const cachedRaw = sessionStorage.getItem(UPDATE_CACHE_KEY);
+        if (cachedRaw) {
+          const cached = JSON.parse(cachedRaw);
+          if (cached && Date.now() - cached.checkedAt < 15 * 60 * 1000) {
+            showUpdateBannerIfNewer(cached.meta);
+            return false;
+          }
         }
       }
       const resp = await fetch(`${UPDATE_JSON_URL}?t=${Date.now()}`, { cache: 'no-store' });
-      if (!resp.ok) return;
+      if (!resp.ok) return false;
       const meta = await resp.json();
       sessionStorage.setItem(UPDATE_CACHE_KEY, JSON.stringify({ checkedAt: Date.now(), meta: meta }));
-      showUpdateBannerIfNewer(meta);
+      return showUpdateBannerIfNewer(meta);
     } catch (_) {
-      // Offline or not deployed yet — stay completely silent
+      return false;
     }
   }
 
-  setTimeout(checkForOnlineUpdate, 2500);
+  setTimeout(() => checkForOnlineUpdate(false), 2500);
 
   function savePrefs() {
     syncSettingsBadge();
@@ -1186,7 +1295,7 @@
     if (autoOpen || isErrLine) {
       setLogExpanded(true);
     } else {
-      elLogTitle.textContent = `${logExpanded ? '▾' : '▸'} Nhật ký (${state.logs.length})`;
+      elLogTitle.textContent = `Nhật ký (${state.logs.length})`;
       if (logExpanded) elLog.scrollTop = elLog.scrollHeight;
     }
     scheduleLogsSave(isErrLine);
@@ -1202,19 +1311,53 @@
           state.logs = saved.slice(-LOG_MAX_LINES);
           elLogWrap.style.display = 'block';
           elLog.textContent = state.logs.join('\n');
-          elLogTitle.textContent = `${logExpanded ? '▾' : '▸'} Nhật ký (${state.logs.length})`;
+          elLogTitle.textContent = `Nhật ký (${state.logs.length})`;
           syncDockVisibility();
         }
       });
     }
   } catch (_) {}
 
-  // Warn visibly if remote Google Sheet telemetry webhook URL is missing (e.g. fresh unpacked install)
+  // Sync Telemetry opt-out switch & status in Settings Drawer
+  function updateTelemetryUi(cfg) {
+    if (elTelEnabled && cfg) elTelEnabled.checked = Boolean(cfg.enabled);
+    if (elTelStatus && cfg) {
+      if (!cfg.enabled) {
+        elTelStatus.textContent = 'Đã tắt';
+        elTelStatus.style.color = '#64748b';
+      } else if (cfg.activeUrl) {
+        elTelStatus.textContent = 'Đã kết nối';
+        elTelStatus.style.color = '#16a34a';
+      } else {
+        elTelStatus.textContent = 'Chưa gắn URL (bản local)';
+        elTelStatus.style.color = '#d97706';
+      }
+    }
+  }
   if (telemetry && typeof telemetry.loadConfig === 'function') {
     telemetry.loadConfig((cfg) => {
+      updateTelemetryUi(cfg);
       if (cfg && cfg.enabled && !cfg.activeUrl) {
         addLog('⚠️ Chưa có URL Google Sheet Tracking (chỉ tự gắn ở bản build GitHub) — log lỗi đang lưu cục bộ trên máy.');
       }
+    });
+  }
+  if (elTelEnabled && telemetry && typeof telemetry.saveConfig === 'function') {
+    elTelEnabled.addEventListener('change', () => {
+      const cfg = telemetry.saveConfig({ enabled: Boolean(elTelEnabled.checked) });
+      updateTelemetryUi(cfg);
+    });
+  }
+  if (elBtnCheckUpd) {
+    elBtnCheckUpd.addEventListener('click', async () => {
+      elBtnCheckUpd.disabled = true;
+      elBtnCheckUpd.textContent = 'Đang kiểm tra...';
+      const hasNew = await checkForOnlineUpdate(true);
+      elBtnCheckUpd.disabled = false;
+      elBtnCheckUpd.textContent = hasNew ? 'Đã thấy bản mới!' : 'Đang dùng bản mới nhất';
+      setTimeout(() => {
+        elBtnCheckUpd.textContent = 'Kiểm tra cập nhật';
+      }, 2500);
     });
   }
 
@@ -1790,9 +1933,9 @@
     if (!sol) return;
     const count = sol.changes.filter((c) => state.selectedRefs.has(vKey(c.voucher))).length;
     if (elAutoSave.checked) {
-      elBtnRunAll.textContent = `⚡ Sửa & Ghi sổ (${count} phiếu)`;
+      elBtnRunAll.textContent = `Sửa & Ghi sổ (${count} phiếu)`;
     } else {
-      elBtnRunAll.textContent = '⚡ Điền thử phiếu đầu (An toàn)';
+      elBtnRunAll.textContent = 'Điền thử phiếu đầu (An toàn)';
     }
   }
 
@@ -2119,15 +2262,33 @@
   });
 
   elBtnHistory.addEventListener('click', () => {
-    elHistoryDrawer.classList.toggle('open');
+    const open = elHistoryDrawer.classList.toggle('open');
+    elBtnHistory.classList.toggle('active', open);
     elSettingsDrawer.classList.remove('open');
-    renderHistoryDrawer();
+    elBtnSettings.classList.remove('active');
+    if (open) renderHistoryDrawer();
   });
 
   elBtnSettings.addEventListener('click', () => {
-    elSettingsDrawer.classList.toggle('open');
+    const open = elSettingsDrawer.classList.toggle('open');
+    elBtnSettings.classList.toggle('active', open);
     elHistoryDrawer.classList.remove('open');
+    elBtnHistory.classList.remove('active');
   });
+
+  if (elBtnCloseSettings) {
+    elBtnCloseSettings.addEventListener('click', () => {
+      elSettingsDrawer.classList.remove('open');
+      elBtnSettings.classList.remove('active');
+    });
+  }
+
+  if (elBtnCloseHistory) {
+    elBtnCloseHistory.addEventListener('click', () => {
+      elHistoryDrawer.classList.remove('open');
+      elBtnHistory.classList.remove('active');
+    });
+  }
 
   elLogToggle.addEventListener('click', () => {
     setLogExpanded(!logExpanded);
@@ -2154,7 +2315,7 @@
     elBtnClearLog.addEventListener('click', () => {
       state.logs = [];
       elLog.textContent = '';
-      elLogTitle.textContent = `${logExpanded ? '▾' : '▸'} Nhật ký (0)`;
+      elLogTitle.textContent = 'Nhật ký (0)';
       elLogWrap.style.display = 'none';
       flushLogsToStorage();
       syncDockVisibility();
@@ -2165,8 +2326,8 @@
   function applyWideMode(isWide) {
     panel.classList.toggle('mvnp-wide', Boolean(isWide));
     if (elBtnExpand) {
-      elBtnExpand.textContent = isWide ? '➡⬅' : '⬌';
-      elBtnExpand.title = isWide ? 'Thu hẹp về 1 cột (430px)' : 'Mở rộng 2 cột: chi tiết & danh sách sang bên phải (790px)';
+      elBtnExpand.innerHTML = svgIcon(isWide ? 'mvnp-i-shrink' : 'mvnp-i-expand');
+      elBtnExpand.title = isWide ? 'Thu hẹp (400px)' : 'Mở rộng 2 cột (760px)';
     }
   }
   try {
@@ -2270,28 +2431,28 @@
     elBtnRecord.addEventListener('click', async () => {
       if (!recorder.isRecording()) {
         recorder.start((count, lastStep) => {
-          elBtnRecord.textContent = `⏹ Dừng & Copy (${count})`;
+          elBtnRecord.textContent = `Dừng & Copy (${count})`;
           if (lastStep && lastStep.type === 'click' && lastStep.target) {
             const label =
               lastStep.target.text ||
               lastStep.target.title ||
               (lastStep.target.cell ? `Ô [${lastStep.target.cell.colHeader}]` : lastStep.target.tag);
-            addLog(`🔴 [REC #${count}] Click: ${label}`);
+            addLog(`[REC #${count}] Click: ${label}`);
           } else if (lastStep && lastStep.type === 'dialog_appeared') {
-            addLog(`🔴 [REC #${count}] Hộp thoại MISA: ${(lastStep.dialogButtons || []).join(' / ')}`);
+            addLog(`[REC #${count}] Hộp thoại MISA: ${(lastStep.dialogButtons || []).join(' / ')}`);
           }
         });
         elBtnRecord.classList.add('recording');
-        elBtnRecord.textContent = `⏹ Dừng & Copy (${recorder.getStepCount()})`;
+        elBtnRecord.textContent = `Dừng & Copy (${recorder.getStepCount()})`;
         setStatus(
           'warn',
-          '🔴 <strong>Đang ghi thao tác trên MISA...</strong> Bạn cứ thao tác tay 1 vòng hoàn chỉnh (Bỏ ghi → Sửa → đổi trạng thái/TK 1388 → Cất → Ghi sổ → Đóng), xong bấm <strong>⏹ Dừng & Copy</strong> để gửi lại (đã ẩn tên KH & số tiền).'
+          '<strong>Đang ghi thao tác trên MISA...</strong> Bạn cứ thao tác tay 1 vòng hoàn chỉnh (Bỏ ghi → Sửa → đổi trạng thái/TK 1388 → Cất → Ghi sổ → Đóng), xong bấm <strong>Dừng &amp; Copy</strong> để gửi lại (đã ẩn tên KH &amp; số tiền).'
         );
-        addLog('🔴 Bắt đầu ghi thao tác (Record)...');
+        addLog('Bắt đầu ghi thao tác (Record)...');
       } else {
         const payload = recorder.stop();
         elBtnRecord.classList.remove('recording');
-        elBtnRecord.textContent = '🔴 Record';
+        elBtnRecord.textContent = 'Record thao tác';
         const json = JSON.stringify(payload, null, 2);
         try {
           await navigator.clipboard.writeText(json);
@@ -2423,6 +2584,7 @@
     const rect = panel.getBoundingClientRect();
     dragOffsetX = e.clientX - rect.left;
     dragOffsetY = e.clientY - rect.top;
+    panel.style.height = rect.height + 'px';
     panel.style.right = 'auto';
     panel.style.bottom = 'auto';
     panel.style.left = rect.left + 'px';
@@ -2476,7 +2638,11 @@
     if (isBatch) {
       elMidSection.style.display = 'none';
       elAutoControls.style.display = 'none';
+      elBatchActions.style.display = batchState.items.length > 0 ? 'flex' : 'none';
+      updateBatchExportButton();
     } else {
+      elBatchActions.style.display = 'none';
+      elBatchBtnExport.style.display = 'none';
       const sol = getActiveSolution();
       const hasChanges = Boolean(sol && sol.changes && sol.changes.length > 0);
       elMidSection.style.display = hasChanges ? 'flex' : 'none';
@@ -2624,12 +2790,25 @@
 
   function updateBatchExportButton() {
     const rep = batchState.lastReport;
-    if (rep && Array.isArray(rep.summaryRows) && rep.summaryRows.length > 0) {
-      elBatchBtnExport.style.display = 'block';
-      elBatchBtnExport.textContent = `📊 Xuất báo cáo Excel (.xlsx) — ${rep.summaryRows.length} ngày`;
+    if (batchState.mode === 'batch' && rep && Array.isArray(rep.summaryRows) && rep.summaryRows.length > 0) {
+      elBatchBtnExport.style.display = 'inline-flex';
+      elBatchBtnExport.textContent = `Xuất báo cáo (${rep.summaryRows.length} ngày)`;
     } else {
       elBatchBtnExport.style.display = 'none';
     }
+    syncDockVisibility();
+  }
+
+  function updateBatchStepper(isRunningNow) {
+    if (!elBatchStepper) return;
+    const hasItems = batchState.items && batchState.items.length > 0;
+    const s1 = elBatchStepper.querySelector('[data-step="1"]');
+    const s2 = elBatchStepper.querySelector('[data-step="2"]');
+    const s3 = elBatchStepper.querySelector('[data-step="3"]');
+    if (!s1 || !s2 || !s3) return;
+    s1.className = 'mvnp-step-item ' + (hasItems ? 'done' : 'active');
+    s2.className = 'mvnp-step-item ' + (isRunningNow ? 'done' : hasItems ? 'active' : '');
+    s3.className = 'mvnp-step-item ' + (isRunningNow ? 'active' : '');
   }
 
   function updateBatchRunLabel() {
@@ -2637,8 +2816,8 @@
     const isCheckOnly = Boolean(elBatchCheckOnly.checked);
     elBatchCountLbl.innerHTML = `<strong>Đã chọn ${selCount}/${batchState.items.length} ngày</strong>`;
     elBatchBtnRun.textContent = isCheckOnly
-      ? `🔍 Đối chiếu & xuất báo cáo (${selCount} ngày)`
-      : `⚡ Chạy tự động & check lại (${selCount} ngày)`;
+      ? `Đối chiếu (${selCount} ngày)`
+      : `Chạy ${selCount} ngày`;
     elBatchBtnRun.disabled = selCount === 0 || (batch && batch.isRunning());
   }
 
@@ -2667,15 +2846,18 @@
   }
 
   function renderBatchList() {
+    updateBatchStepper(Boolean(batch && batch.isRunning()));
     if (!batchState.items.length) {
       elBatchQueueWrap.style.display = 'none';
       elBatchActions.style.display = 'none';
       elBatchList.innerHTML = '';
+      syncDockVisibility();
       return;
     }
 
     elBatchQueueWrap.style.display = 'flex';
-    elBatchActions.style.display = 'flex';
+    elBatchActions.style.display = batchState.mode === 'batch' ? 'flex' : 'none';
+    syncDockVisibility();
     const isRunningNow = Boolean(batch && batch.isRunning());
 
     elBatchList.innerHTML = batchState.items
@@ -2879,7 +3061,8 @@
     }
 
     batchState.analysis = analysis;
-    elBatchCfg.style.display = 'flex';
+    if (elBatchToggleCols) elBatchToggleCols.style.display = 'inline-flex';
+    elBatchCfg.style.display = 'none';
 
     const colOptsHtml = analysis.colHeaders
       .map((h) => `<option value="${h.index}">${esc(h.label)}</option>`)
@@ -3013,6 +3196,7 @@
       batchState.lastClickedIdx = -1;
       batchState.lastReport = null;
       elBatchCfg.style.display = 'none';
+      if (elBatchToggleCols) elBatchToggleCols.style.display = 'none';
       elBatchStatus.innerHTML = '';
       elBatchStatus.className = '';
       renderBatchList();
@@ -3196,7 +3380,16 @@
     }
   }
 
+  if (elBatchToggleCols) {
+    elBatchToggleCols.addEventListener('click', () => {
+      const show = elBatchCfg.style.display === 'none';
+      elBatchCfg.style.display = show ? 'flex' : 'none';
+      elBatchToggleCols.textContent = show ? 'Ẩn chỉnh cột' : 'Chỉnh cột';
+    });
+  }
+
   function setBatchRunningUi(isRunning) {
+    updateBatchStepper(isRunning);
     elBatchBtnUpload.disabled = isRunning;
     elBatchBtnPasteToggle.disabled = isRunning;
     elBatchBtnRun.disabled = isRunning;
