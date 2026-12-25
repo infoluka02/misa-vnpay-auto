@@ -92,3 +92,6 @@
   - `xlsx-lite.js`: Giới hạn giải nén 50MB chống zip bomb; escape công thức `=`, `+`, `-`, `@` khi xuất `.xlsx`.
   - `content.js` & `styles.css`: Drawer phủ kín dock + `inert`/`ESC`; tách `Xuất báo cáo` độc lập; sửa kéo header + `clampPanelToViewport()`; thêm ghim Trái/Phải + Đẩy trang MISA; cảnh báo xác nhận ở tab `Một ngày` khi thiếu dữ liệu hoặc có phiếu `partial`.
   - Bump `v2.3.1` (`manifest.json`, `README.md`, `PROJECT_CONTEXT.md`, `WORKSPACE_MAP.md`, `MEMORY.md`), test & sync DB cục bộ.
+- **2026-12-25 (Tài liệu hướng dẫn `v2.3.1`):**
+  - Viết lại mục `2`, `4`, `5` trong `README.md` khớp hoàn toàn giao diện Side-Panel UI v3 (`v2.3.1`).
+  - Xuất bản hướng dẫn gọn cho kế toán tại `I:\My Drive\OUTPUT\HuongDan_MISA_VNPay_Auto_v2.3.1_2026-12-25.md`.
