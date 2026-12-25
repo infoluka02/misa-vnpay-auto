@@ -82,3 +82,7 @@
   - `styles.css`: Viết lại toàn bộ CSS theo hệ design tokens sáng, phẳng, 1 màu nhấn indigo (`#4f46e5`), side-panel `400px` / mở rộng `760px`, launcher tròn `44px`, toggle switch, stepper 3 bước, action bar cố định đáy, overlay drawers trượt từ phải, và giữ nguyên 100% 5 class `tr.mvnp-hl-*` tô bảng MISA.
   - `content.js`: Thay HTML template dùng icon SVG inline (`#mvnp-i-*`), chuyển `Xóa màu / Copy kết quả / Record thao tác / Copy DOM` vào Drawer `Cài đặt`, nối toggle opt-out `#mvnp-tel-enabled` + nút `Kiểm tra cập nhật`, thêm stepper 3 bước + `Chỉnh cột` ở tab `Nhiều ngày`, giữ nguyên toàn bộ 82 ID `#mvnp-*` và logic lõi.
   - Kiểm chứng: `node --check content.js` PASS, kiểm tra tĩnh 82/82 ID & 5/5 `mvnp-hl-*` PASS, `node test-solver.mjs` PASS, `node test-telemetry.mjs` PASS.
+- **v2.3.0 (2026-12-25) — Phát hành Side-Panel UI v3 lên GitHub & GitHub Pages:**
+  - Bump phiên bản lên `2.3.0` (`manifest.json`, `README.md`, `PROJECT_CONTEXT.md`, `WORKSPACE_MAP.md`, `MEMORY.md`).
+  - Kiểm chứng syntax 12/12 file JS/MJS, `test-solver.mjs`, `test-telemetry.mjs` PASS, sync `workspace_index.db`.
+  - Commit, push `origin/main`, tạo tag & GitHub Release `v2.3.0`.

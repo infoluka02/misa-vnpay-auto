@@ -1,4 +1,4 @@
-# ⚡ MISA VNPay Auto — Chrome / Edge Extension (`v2.2.27`)
+# ⚡ MISA VNPay Auto — Chrome / Edge Extension (`v2.3.0`)
 
 Tự động đối chiếu tổng tiền VNPay cuối ngày trực tiếp trên **MISA AMIS Kế toán** (`https://actapp.misa.vn/app/SA/SAVoucher`) và hỗ trợ tự động sửa phiếu đúng quy trình:
 
@@ -63,7 +63,7 @@ Tự động đối chiếu tổng tiền VNPay cuối ngày trực tiếp trên
 
 ---
 
-## 3. Cải tiến an toàn & tính năng nâng cao (`v2.2.19` – `v2.2.27`)
+## 3. Cải tiến an toàn & tính năng nâng cao (`v2.2.19` – `v2.3.0`)
 
 ### 3.1. Kiểm tra an toàn P0 (`v2.2.19`) — chống sửa nhầm, chống mất dữ liệu
 - **Xác minh bộ lọc ngày & quét đủ dữ liệu trước khi sửa:** Khi tự mở `Bộ lọc`, tool kiểm tra đúng chip ngày hạch toán và đóng drawer trước khi đọc *(tránh đọc nhầm dữ liệu ngày cũ)*. Nếu dữ liệu đọc về thiếu/cảnh báo hoặc lệch ngày `deriveDateKey`, batch **chặn sửa ngay** thay vì sửa trên dữ liệu sai.
@@ -90,6 +90,12 @@ Tự động đối chiếu tổng tiền VNPay cuối ngày trực tiếp trên
 - **Cảnh báo phiếu thanh toán một phần & bảo toàn báo cáo batch:** `batch-runner.js` đổi mặc định ngưỡng lệch về `0đ`, không tự kết luận khớp sẵn nếu có phiếu `Thanh toán một phần` / trạng thái lạ, bảo toàn báo cáo khi lỗi ở bước check lại hoặc khi dừng giữa chừng (`BATCH_ABORTED`).
 - **Luôn hiển thị `Lệch ≤ 0` & `Chỉ đối chiếu` trên tab `Theo danh sách`:** Tách cụm tùy chọn chạy ra ngoài khung cấu hình cột Excel (`#mvnp-batch-run-opts`) và cập nhật lưới 2 cột tương ứng.
 - **Lưu log cục bộ & tự gửi gợi ý DOM khi lỗi (`v2.2.27`):** Tự lưu 250 dòng log gần nhất qua F5/Reload (`mvnp_log_history_v1`, kèm nút `Xóa log`); khi có lỗi, `telemetry.js` tự đính kèm thêm cấu trúc UI rút gọn đã ẩn danh (`visibleButtons`, `tableHeaders`, `radioLabels`, tự co gọn dưới 3400 ký tự) để tự chẩn đoán khi MISA đổi nút/tên cột mà không cần user bấm `DOM`; bổ sung lọc MST (`<taxcode>`), ngày `-`/`.`, `khach hang` không dấu, sửa regex tiền `đ`/`₫`, bỏ gửi text tự do dialog MISA; thêm `hash_sha256` trong `updates.xml`, `test-telemetry.mjs` trong CI và endpoint `doGet?action=recent` có `READ_LOG_TOKEN` trong `scripts/error-tracker.gs`.
+
+### 3.5. Tái cơ cấu giao diện Side-Panel UI v3 (`v2.3.0`)
+- **Side-Panel cố định bên phải (`400px` / mở rộng `760px`):** Thiết kế phẳng, sáng, 1 màu nhấn indigo (`#4f46e5`), toàn bộ icon dùng SVG inline thay emoji; thu gọn thành launcher tròn `44px` góc phải dưới.
+- **Segmented control `Một ngày | Nhiều ngày` & Wizard 3 bước:** Tab `Nhiều ngày` chia rõ `1. Nạp dữ liệu` (có nút `Chỉnh cột`) → `2. Chọn ngày` → `3. Tùy chọn` (luôn hiển thị `Lệch ≤ 0` & `Chỉ đối chiếu`).
+- **Action bar & Nhật ký cố định đáy:** Nút chạy chính, công tắc `Tự Cất & Ghi sổ`, nút `Dừng (ESC)` và thanh `Nhật ký` trượt luôn nằm cố định dưới đáy panel.
+- **Overlay Drawers (`Cài đặt` & `Lịch sử`):** `Cài đặt` chứa `Tối đa ô`, `TK công nợ`, công tắc opt-out gửi lỗi ẩn danh, nhóm công cụ hỗ trợ (`Xóa màu / Copy kết quả / Record thao tác / Copy DOM`) và nút `Kiểm tra cập nhật`; `Lịch sử` có badge đếm số ngày đã lưu. Giữ nguyên 100% lõi đối chiếu & bảng màu tô dòng MISA thân thiện mù màu.
 
 ---
 
