@@ -14,7 +14,8 @@
     "https://actapp.misa.vn/*",
     "https://infoluka02.github.io/*",
     "https://script.google.com/*",
-    "https://script.googleusercontent.com/*"
+    "https://script.googleusercontent.com/*",
+    "https://*.workers.dev/*"
   ],
   "content_scripts": [
     {

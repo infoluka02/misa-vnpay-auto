@@ -108,7 +108,14 @@ assert.ok(Array.isArray(sentCtx.radioLabels) && sentCtx.radioLabels.length === 2
 assert.ok(!serialized.includes('Nguyễn Văn A'), 'Dialog text must never leak');
 assert.equal(sentCtx.dialogs[0].hasText, true);
 
-// 7. Opt-out toggle
+// 7. Telemetry URL validation (Apps Script + Cloudflare Workers)
+assert.equal(tel.isValidAppsScriptUrl('https://script.google.com/macros/s/ABC_123/exec'), true);
+assert.equal(tel.isValidAppsScriptUrl('https://misa-vnpay-telemetry.example.workers.dev'), true);
+assert.equal(tel.isValidAppsScriptUrl('https://misa-vnpay-telemetry.example.workers.dev/ingest'), true);
+assert.equal(tel.isValidAppsScriptUrl('http://misa-vnpay-telemetry.example.workers.dev'), false);
+assert.equal(tel.isValidAppsScriptUrl('https://evil.com/steal'), false);
+
+// 8. Opt-out toggle
 tel.saveConfig({ enabled: false });
 assert.equal(tel.getConfig().enabled, false);
 assert.equal(tel.getConfig().ready, false);

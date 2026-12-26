@@ -1,0 +1,14 @@
+{
+  "name": "misa-vnpay-telemetry",
+  "version": "1.0.0",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "dev": "cf dev",
+    "deploy": "cf deploy"
+  },
+  "devDependencies": {
+    "cf": "^1.4.0",
+    "wrangler": "^4.177.0"
+  }
+}

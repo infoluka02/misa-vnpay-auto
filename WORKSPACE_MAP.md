@@ -8,6 +8,7 @@
 - `batch-runner.js` & `xlsx-lite.js` — Chạy tự động nhiều ngày từ file Excel/CSV & xuất báo cáo `.xlsx`.
 - `background.js`, `telemetry.js`, `recorder.js` — Service worker gửi log lỗi ẩn danh & ghi thao tác debug.
 - `scripts/error-tracker.gs` — Google Apps Script nhận log lỗi ẩn danh về Google Sheet.
+- `cf-telemetry/` — Backend Cloudflare Workers + D1 (`misa-vnpay-logs`) nhận log, thống kê `/stats`, truy vấn `?action=recent` và cron dọn 90 ngày.
 - `scripts/db-index.mjs` — Công cụ index toàn bộ workspace vào `workspace_index.db` (`DELETE` mode).
 - `test-solver.mjs` — 13 unit tests cho `solver.js`.
 - `test-telemetry.mjs` — Unit tests cho `telemetry.js` (`sanitizeText`, opt-out).

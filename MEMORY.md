@@ -1,19 +1,18 @@
 # MEMORY - misa-vnpay-auto
 
-- **Trạng thái:** `v2.3.1` (2026-12-25, đã đẩy `origin/main` + tạo tag & GitHub Release `v2.3.1`) — Chrome MV3 Extension tự động đối chiếu VNPay cuối ngày trên MISA AMIS (`https://actapp.misa.vn/app/SA/SAVoucher`).
+- **Trạng thái:** `v2.3.1` (đã phát hành) + **Cloudflare Workers + D1 Telemetry** (`cf-telemetry/`, đã deploy & test live, commit cục bộ **chưa push**) — Chrome MV3 Extension tự động đối chiếu VNPay cuối ngày trên MISA AMIS.
 - **Vị trí chuẩn:** `d:\code\misa-vnpay-auto` (Git: `https://github.com/infoluka02/misa-vnpay-auto`, Pages: `https://infoluka02.github.io/misa-vnpay-auto/`).
 
 ## Đã làm (gần nhất)
-- **2026-12-25 (`docs`):** Viết lại mục 2, 4, 5 trong `README.md` khớp 100% giao diện Side-Panel UI v3 (`v2.3.1`) và xuất file hướng dẫn kế toán `I:\My Drive\OUTPUT\HuongDan_MISA_VNPay_Auto_v2.3.1_2026-12-25.md`.
-- **2026-12-25 (`v2.3.1`):** Triển khai Phương án 2 (P0 + P1 + dọn bản sao `* (1)*`): allowlist dialog Cất/Ghi sổ, so khớp TK chính xác, re-verify sau Cất, tôn trọng chế độ An toàn khi đã đúng sẵn (`auto-editor.js`); chống zip bomb 50MB + escape formula `.xlsx` (`xlsx-lite.js`); hoàn thiện UI v3 (drawer phủ dock + `inert`/`ESC`, tách `Xuất báo cáo`, sửa kéo/clamp, ghim Trái/Phải + Đẩy trang MISA, cảnh báo tab `Một ngày`).
-- **2026-12-25 (`v2.3.0`, `9214315`):** Phát hành Side-Panel UI v3 lên `origin/main` + GitHub Release `v2.3.0` (Actions `#51727485014` `success`).
+- **2026-12-26 (Cloudflare Workers + D1):** Tạo D1 `misa-vnpay-logs` (`b677f65a-b9cb-4ddf-b0fb-020ed808fec5`), deploy Worker `https://misa-vnpay-telemetry.infoluka02.workers.dev` (có rate limit IP, `timingSafeEqual` cho `READ_LOG_TOKEN`, `/stats`, cron dọn 90 ngày), test live 5/5 endpoint PASS; cập nhật `manifest.json`, `background.js`, `telemetry.js`, `build-release.mjs`, `test-telemetry.mjs` hỗ trợ cả Apps Script & Workers.
+- **2026-12-25 (`v2.3.1`, `d677a95`):** Phát hành Phương án 2 + cập nhật hướng dẫn `README.md` & `I:\My Drive\OUTPUT\HuongDan_MISA_VNPay_Auto_v2.3.1_2026-12-25.md`.
 
 ## Đang dở
-- Không có việc dở dang.
+- Chờ user chốt chuyển GitHub Secret `ERROR_WEBHOOK_URL` sang URL Worker mới + bump `v2.3.2` & push/release.
 
 ## Quyết định quan trọng
-- `.env` lưu `ERROR_WEBHOOK_URL` + `READ_LOG_TOKEN` phục vụ auto-debug cục bộ, đã chặn trong `.gitignore`.
+- `.env` lưu `ERROR_WEBHOOK_URL` (Apps Script), `CF_TELEMETRY_URL` (Worker) và `READ_LOG_TOKEN`, đã chặn trong `.gitignore`.
 - `workspace_index.db` dùng SQLite `PRAGMA journal_mode = DELETE`.
 
 ## Bước tiếp theo
-- Reload extension trên Chrome → test nhanh trên MISA → `git push origin main` & tạo Release `v2.3.1`.
+- Nếu user đồng ý: cập nhật Secret `ERROR_WEBHOOK_URL` trên GitHub sang Worker URL, bump `v2.3.2` và push/release.

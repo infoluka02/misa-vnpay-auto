@@ -30,11 +30,20 @@
     runTimestamps: []
   };
 
+  function isValidTelemetryUrl(url) {
+    const u = String(url || '').trim();
+    return (
+      /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec(\?.*)?$/i.test(u) ||
+      /^https:\/\/[a-z0-9-]+\.[a-z0-9-]+\.workers\.dev(?:\/.*)?$/i.test(u)
+    );
+  }
+
+  function isValidAppsScriptUrl(url) {
+    return isValidTelemetryUrl(url);
+  }
+
   function getBuiltinUrl() {
-    if (
-      typeof BUILTIN_WEBHOOK_URL === 'string' &&
-      BUILTIN_WEBHOOK_URL.startsWith('https://script.google.com/macros/s/')
-    ) {
+    if (typeof BUILTIN_WEBHOOK_URL === 'string' && isValidTelemetryUrl(BUILTIN_WEBHOOK_URL)) {
       return BUILTIN_WEBHOOK_URL;
     }
     return '';
@@ -42,10 +51,6 @@
 
   function getActiveUrl() {
     return getBuiltinUrl() || (state.customUrl || '').trim();
-  }
-
-  function isValidAppsScriptUrl(url) {
-    return /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec(\?.*)?$/i.test(String(url || '').trim());
   }
 
   function getVersion() {
@@ -459,6 +464,7 @@
     saveConfig,
     getConfig,
     isValidAppsScriptUrl,
+    isValidTelemetryUrl,
     sanitizeText,
     reportError,
     reportRun,

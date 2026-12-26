@@ -13,8 +13,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   }
 
   const url = String(msg.url || '').trim();
-  if (!/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec/i.test(url)) {
-    sendResponse({ ok: false, error: 'URL Apps Script không hợp lệ (cần dạng https://script.google.com/macros/s/.../exec).' });
+  const isAppsScript = /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec/i.test(url);
+  const isCfWorker = /^https:\/\/[a-z0-9-]+\.[a-z0-9-]+\.workers\.dev(?:\/.*)?$/i.test(url);
+  if (!isAppsScript && !isCfWorker) {
+    sendResponse({ ok: false, error: 'URL telemetry không hợp lệ (cần Apps Script /exec hoặc Cloudflare Worker).' });
     return false;
   }
 

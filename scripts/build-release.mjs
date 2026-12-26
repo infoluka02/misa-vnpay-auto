@@ -234,7 +234,9 @@ function main() {
   const releasedAt = new Date().toISOString();
 
   const errorWebhookUrl = String(process.env.ERROR_WEBHOOK_URL || '').trim();
-  const hasWebhook = /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec/i.test(errorWebhookUrl);
+  const hasWebhook =
+    /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec/i.test(errorWebhookUrl) ||
+    /^https:\/\/[a-z0-9-]+\.[a-z0-9-]+\.workers\.dev(?:\/.*)?$/i.test(errorWebhookUrl);
 
   const entries = EXTENSION_FILES.map((file) => {
     const full = path.join(ROOT, file);

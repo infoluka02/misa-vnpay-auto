@@ -95,3 +95,10 @@
 - **2026-12-25 (Tài liệu hướng dẫn `v2.3.1`):**
   - Viết lại mục `2`, `4`, `5` trong `README.md` khớp hoàn toàn giao diện Side-Panel UI v3 (`v2.3.1`).
   - Xuất bản hướng dẫn gọn cho kế toán tại `I:\My Drive\OUTPUT\HuongDan_MISA_VNPay_Auto_v2.3.1_2026-12-25.md`.
+
+## 2026-12-26
+- **Giai đoạn 1: Cloudflare Workers + D1 Telemetry (`cf-telemetry/`):**
+  - Tạo D1 database `misa-vnpay-logs` (`b677f65a-b9cb-4ddf-b0fb-020ed808fec5`, `APAC`), chạy migration `0001_init.sql`.
+  - Deploy Worker `https://misa-vnpay-telemetry.infoluka02.workers.dev` với `READ_LOG_TOKEN`, rate limit theo SHA-256 IP, endpoint `/ingest`, `?action=recent`, `/stats`, và cron dọn log > 90 ngày.
+  - Test live 5/5 endpoint PASS (`health`, `ingest`, `recent`, `stats`, `401`).
+  - Cập nhật `manifest.json` (`https://*.workers.dev/*`), `background.js`, `telemetry.js`, `scripts/build-release.mjs`, `test-telemetry.mjs` hỗ trợ cả Apps Script lẫn Cloudflare Workers (tương thích ngược).
