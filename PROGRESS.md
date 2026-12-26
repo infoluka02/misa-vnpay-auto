@@ -102,3 +102,6 @@
   - Deploy Worker `https://misa-vnpay-telemetry.infoluka02.workers.dev` với `READ_LOG_TOKEN`, rate limit theo SHA-256 IP, endpoint `/ingest`, `?action=recent`, `/stats`, và cron dọn log > 90 ngày.
   - Test live 5/5 endpoint PASS (`health`, `ingest`, `recent`, `stats`, `401`).
   - Cập nhật `manifest.json` (`https://*.workers.dev/*`), `background.js`, `telemetry.js`, `scripts/build-release.mjs`, `test-telemetry.mjs` hỗ trợ cả Apps Script lẫn Cloudflare Workers (tương thích ngược).
+- **v2.3.2 (2026-12-26) — Chuyển telemetry sang Cloudflare Workers + D1 & phát hành:**
+  - Cập nhật GitHub Secret `ERROR_WEBHOOK_URL` sang `https://misa-vnpay-telemetry.infoluka02.workers.dev`.
+  - Bump `v2.3.2` (`manifest.json`, `README.md`, `PROJECT_CONTEXT.md`, `WORKSPACE_MAP.md`, `MEMORY.md`, `PROGRESS.md`), chạy test PASS, sync `workspace_index.db`, push `origin/main` và phát hành GitHub Release `v2.3.2`.

@@ -1,4 +1,4 @@
-# ⚡ MISA VNPay Auto — Chrome / Edge Extension (`v2.3.1`)
+# ⚡ MISA VNPay Auto — Chrome / Edge Extension (`v2.3.2`)
 
 Tự động đối chiếu tổng tiền VNPay cuối ngày trực tiếp trên **MISA AMIS Kế toán** (`https://actapp.misa.vn/app/SA/SAVoucher`) và hỗ trợ tự động sửa phiếu đúng quy trình:
 
@@ -62,7 +62,7 @@ Tự động đối chiếu tổng tiền VNPay cuối ngày trực tiếp trên
 
 ---
 
-## 3. Cải tiến an toàn & tính năng nâng cao (`v2.2.19` – `v2.3.1`)
+## 3. Cải tiến an toàn & tính năng nâng cao (`v2.2.19` – `v2.3.2`)
 
 ### 3.1. Kiểm tra an toàn P0 (`v2.2.19`) — chống sửa nhầm, chống mất dữ liệu
 - **Xác minh bộ lọc ngày & quét đủ dữ liệu trước khi sửa:** Khi tự mở `Bộ lọc`, tool kiểm tra đúng chip ngày hạch toán và đóng drawer trước khi đọc *(tránh đọc nhầm dữ liệu ngày cũ)*. Nếu dữ liệu đọc về thiếu/cảnh báo hoặc lệch ngày `deriveDateKey`, batch **chặn sửa ngay** thay vì sửa trên dữ liệu sai.
@@ -100,6 +100,10 @@ Tự động đối chiếu tổng tiền VNPay cuối ngày trực tiếp trên
 - **An toàn `auto-editor.js`:** Thu hẹp danh sách hộp thoại tự bấm `Có/OK` khi `Cất/Ghi sổ` về allowlist chính xác; so khớp mã TK công nợ chính xác (`===`) thay vì `includes()`; xác minh lại trạng thái thanh toán & TK sau khi `Cất & Ghi sổ`; đường tắt "đã đúng sẵn" tôn trọng chế độ An toàn.
 - **Hoàn thiện Side-Panel UI v3:** Overlay Drawer phủ kín cả Action bar + hỗ trợ `inert` & `ESC` đóng drawer; tách nút `Xuất báo cáo` độc lập; sửa kéo header không khóa cứng chiều cao & tự clamp vị trí khi Expand/Resize; thêm tùy chọn ghim **Trái / Phải** và **Đẩy trang MISA sang bên**; cảnh báo xác nhận ở tab `Một ngày` khi thiếu dữ liệu hoặc có phiếu thanh toán một phần.
 - **An toàn `.xlsx` (`xlsx-lite.js`):** Giới hạn dung lượng giải nén tối đa 50MB và escape các ô bắt đầu bằng `=`, `+`, `-`, `@` khi xuất báo cáo.
+
+### 3.7. Telemetry Cloudflare Workers + D1 (`v2.3.2`)
+- **Backend log mới (`cf-telemetry/`):** Chuyển hệ thống nhận log ẩn danh (`ERROR_WEBHOOK_URL`) sang Cloudflare Workers + D1 (`misa-vnpay-logs`), hỗ trợ rate limit theo IP, `GET ?action=recent`, `GET /stats` và tự động dọn log quá 90 ngày.
+- **Tương thích ngược (`background.js`, `telemetry.js`):** Hỗ trợ đồng thời cả Apps Script cũ lẫn `*.workers.dev`, không làm gián đoạn người dùng bản cũ.
 
 ---
 
